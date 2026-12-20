@@ -103,8 +103,8 @@ fun ProfileHeader(
     val otherActivity = activities.find { it.type != 4 }
     val displayActivity = customStatus ?: otherActivity
 
-    val profileTextColor = theme.customTextColor ?: MaterialTheme.colorScheme.onSurface
-    val profileSecondaryTextColor = theme.customTextColor ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val profileTextColor = theme.customTextColor ?: theme.contentColor
+    val profileSecondaryTextColor = theme.customTextColor ?: theme.secondaryTextColor
 
     Row(
         verticalAlignment = Alignment.Top,
@@ -159,7 +159,8 @@ fun ProfileHeader(
                     } else null,
                     size = 82.dp * avatarScale,
                     status = status,
-                    isHovered = animateDecorations
+                    isHovered = animateDecorations,
+                    forceAnimate = true
                 )
 
                 if (onEditAvatar != null && isAvatarHovered) {
@@ -179,7 +180,7 @@ fun ProfileHeader(
             }
         }
 
-        if (displayActivity != null && !isExpanded) {
+        if (customStatus != null) {
             Box(
                 modifier = Modifier
                     .weight(1f, fill = false)
@@ -226,7 +227,7 @@ fun ProfileHeader(
                     shadowElevation = 2.dp
                 ) {
                     UserActivity(
-                        activity = displayActivity,
+                        activity = customStatus,
                         compact = true,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )

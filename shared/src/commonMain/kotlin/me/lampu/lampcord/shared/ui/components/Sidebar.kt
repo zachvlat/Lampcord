@@ -45,9 +45,12 @@ import me.lampu.lampcord.shared.state.VoiceStore
 import me.lampu.lampcord.shared.state.UserStore
 import me.lampu.lampcord.shared.state.GuildStore
 import me.lampu.lampcord.shared.state.SettingsStore
+import me.lampu.lampcord.shared.ui.components.guilds.AddServerPage
 import me.lampu.lampcord.shared.ui.components.guilds.GuildChannelList
+import me.lampu.lampcord.shared.ui.components.guilds.GuildFolderColumn
 import me.lampu.lampcord.shared.ui.components.guilds.GuildRail
-import me.lampu.lampcord.shared.ui.components.guilds.JoinServerDialog
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import me.lampu.lampcord.shared.ui.icons.Icons
 import me.lampu.lampcord.shared.ui.theme.RequiemColors
 import me.lampu.lampcord.shared.utils.getPlatformName
@@ -64,21 +67,12 @@ fun Sidebar(
 ) {
 
     val isDesktop = getPlatformName() != "android" && getPlatformName() != "ios"
-    var showJoinDialog by remember { mutableStateOf(false) }
+    // The guild list can move into a horizontal bar (mobile: floating above nav;
+    // desktop: inline below top bar). When it does, the vertical rail disappears.
+    val showVerticalRail = !settingsStore.horizontalGuildBar
+    var showAddServer by remember { mutableStateOf(false) }
     val guildStore: GuildStore = koinInject()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-
-    if (showJoinDialog) {
-        JoinServerDialog(
-            onDismiss = { showJoinDialog = false },
-            onJoined = { joined ->
-                guildStore.joinCompleted(joined)
-                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                showJoinDialog = false
-            }
-        )
-    }
 
     Box(
         modifier = modifier.fillMaxHeight()
@@ -87,16 +81,32 @@ fun Sidebar(
             modifier = Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.Start
         ) {
-            Surface(
-                modifier = Modifier.fillMaxHeight().width(72.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                tonalElevation = 0.dp
-            ) {
-                Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                    GuildRail(
-                        onAddServer = { showJoinDialog = true },
-                        onDiscover = { uriHandler.openUri("https://discord.com/guild-discovery") }
-                    )
+            if (showVerticalRail) {
+                Surface(
+                    modifier = Modifier.fillMaxHeight().width(72.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    tonalElevation = 0.dp
+                ) {
+                    Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                        GuildRail(
+                            onAddServer = { showAddServer = true }
+                        )
+                    }
+                }
+
+                // BetterFolders-style: every open folder gets its own column
+                // beside the server rail instead of expanding inside it.
+                if (settingsStore.guildFolderColumns) {
+                    val folders = settingsStore.userSettings?.guild_folders ?: emptyList()
+                    val openKeys = me.lampu.lampcord.shared.settings.Settings.shared.openGuildFolders
+                        .split(';').filter { it.isNotEmpty() }.toSet()
+                    folders.forEach { folder ->
+                        val key = folder.id?.jsonPrimitive?.contentOrNull
+                            ?: folder.guild_ids.mapNotNull { it.jsonPrimitive.contentOrNull }.joinToString("|")
+                        if (key in openKeys) {
+                            GuildFolderColumn(folder = folder)
+                        }
+                    }
                 }
             }
 
@@ -110,12 +120,25 @@ fun Sidebar(
                     modifier = Modifier
                         .fillMaxSize()
                         .statusBarsPadding(),
-                    shape = if (isDesktop) RoundedCornerShape(16.dp) else RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp),
+                    shape = when {
+                        isDesktop -> RoundedCornerShape(16.dp)
+                        settingsStore.horizontalGuildBar -> RoundedCornerShape(0.dp)
+                        else -> RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp)
+                    },
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     tonalElevation = 0.dp
                 ) {
                     Box(Modifier.fillMaxSize()) {
                         when {
+                            showAddServer -> {
+                                AddServerPage(
+                                    onBack = { showAddServer = false },
+                                    onJoined = { joined ->
+                                        guildStore.joinCompleted(joined)
+                                        showAddServer = false
+                                    }
+                                )
+                            }
                             navigationStore.isFavoritesSelected && me.lampu.lampcord.shared.settings.Settings.shared.favoritesServerEnabled -> {
                                 FavoritesChannelList()
                             }

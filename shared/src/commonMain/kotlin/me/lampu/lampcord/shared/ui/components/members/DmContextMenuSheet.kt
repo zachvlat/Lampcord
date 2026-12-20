@@ -126,13 +126,18 @@ fun DmContextMenuSheet(
                 onDismiss()
             }
             DmSheetAction(icon = Icons.Filled.Check(), label = "Mark as Read") {
-                scope.launch {
-                    readStateStore.mostRecentMessageId(channel)?.let { readStateStore.ackMessage(channel.id, it) }
-                }
+                readStateStore.markChannelRead(channel.id)
                 onDismiss()
             }
             DmSheetAction(icon = Icons.Filled.PushPin(), label = "Pinned Messages") {
                 navigationStore.isPinsVisible = true
+                onDismiss()
+            }
+            DmSheetAction(
+                icon = Icons.Filled.PushPin(),
+                label = if (channel.isPinned()) "Unpin DM" else "Pin DM"
+            ) {
+                navigationStore.setDmPinned(channel.id, !channel.isPinned())
                 onDismiss()
             }
             if (!isGroupDm && recipient != null) {

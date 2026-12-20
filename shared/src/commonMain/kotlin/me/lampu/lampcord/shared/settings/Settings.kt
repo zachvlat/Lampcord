@@ -53,6 +53,7 @@ class Settings(private val settings: KmpSettings) {
     var animateStickers by preferenceEnum("animate_stickers", StickerAnimation.ALWAYS)
     var panelType by preferenceEnum("panel_type", PanelType.OVERLAPPING)
     var reduceMotion by preferenceBoolean("reduce_motion", false)
+    var hapticFeedback by preferenceBoolean("haptic_feedback", true)
     var marqueeText by preferenceBoolean("marquee_text", false)
 
     val marqueeEnabled: Boolean get() = marqueeText && !reduceMotion
@@ -106,6 +107,8 @@ class Settings(private val settings: KmpSettings) {
     var showInAppNotifications by preferenceBoolean("show_in_app_notifications", true)
     var notificationSound by preferenceBoolean("notification_sound", true)
     var incomingCallSound by preferenceBoolean("incoming_call_sound", true)
+    var disableAllSounds by preferenceBoolean("disable_all_sounds", false)
+    var disabledAppSounds by preference("disabled_app_sounds", "")
 
     var bypassUploadLimit by preferenceBoolean("bypass_upload_limit", true)
     var showContextMenuMessage by preferenceBoolean("show_context_menu_message", false)
@@ -133,6 +136,8 @@ class Settings(private val settings: KmpSettings) {
     var lastUpdateCheckTimestamp by preferenceLong("last_update_check_timestamp", 0L)
     var updateNotifications by preferenceBoolean("update_notifications", true)
     var updateChannel by preference("update_channel", "")
+    var updateInstallMethod by preference("update_install_method", "SYSTEM")
+    var autoInstallUpdates by preferenceBoolean("auto_install_updates", false)
     var slimNavBar by preferenceBoolean("hide_nav_labels", false)
     var showChatSearch by preferenceBoolean("show_chat_search", true)
     var showChatPins by preferenceBoolean("show_chat_pins", false)
@@ -145,6 +150,12 @@ class Settings(private val settings: KmpSettings) {
     var showNavSettings by preferenceBoolean("show_nav_settings", true)
     var useYouBar by preferenceBoolean("use_you_bar", false)
     var floatingNavBar by preferenceBoolean("floating_nav_bar", me.lampu.lampcord.shared.utils.getPlatformName() == "ios")
+    var horizontalGuildBar by preferenceBoolean("horizontal_guild_bar", false)
+    var guildFolderColumns by preferenceBoolean("guild_folder_columns", false)
+    var guildFolderCloseOthers by preferenceBoolean("guild_folder_close_others", false)
+    var guildIconShape by preference("guild_icon_shape", "circle") // "rounded" | "circle"
+    var showChannelsAndRolesLink by preferenceBoolean("show_channels_and_roles_link", true)
+    var mobileTopBar by preferenceBoolean("mobile_top_bar", false)
     var navTabsOrderJson by preference("nav_tabs_order", "[\"home\",\"dm\",\"search\",\"mentions\",\"you\"]")
     var secretTabEnabled by preferenceBoolean("secret_tab_enabled", false)
     var textReplaceJson by preference("text_replace_v1", "[]")
@@ -152,6 +163,18 @@ class Settings(private val settings: KmpSettings) {
     var onboardingCompleted by preferenceBoolean("onboarding_completed", false)
 
     var noiseCancellation by preferenceBoolean("noise_cancellation", true)
+    var voiceEchoCancellation by preferenceBoolean("voice_echo_cancellation", true)
+    var voiceAutomaticGainControl by preferenceBoolean("voice_automatic_gain_control", true)
+    var voiceNoiseSuppression by preferenceBoolean("voice_noise_suppression", false)
+    var voiceInputProfile by preferenceEnum("voice_input_profile", VoiceInputProfile.VOICE_ISOLATION)
+    var voiceInputMode by preferenceEnum("voice_input_mode", VoiceInputMode.VOICE_ACTIVITY)
+    var voiceVadAutoThreshold by preferenceBoolean("voice_vad_auto_threshold", true)
+    var voiceVadThreshold by preferenceFloat("voice_vad_threshold", -60f)
+    var voiceVadUseKrisp by preferenceBoolean("voice_vad_use_krisp", true)
+    var voicePttReleaseDelay by preferenceInt("voice_ptt_release_delay", 20)
+    var voiceAttenuation by preferenceInt("voice_attenuation", 0)
+    var voiceAttenuateWhileSpeakingSelf by preferenceBoolean("voice_attenuate_self", false)
+    var voiceAttenuateWhileSpeakingOthers by preferenceBoolean("voice_attenuate_others", true)
     var voiceInputDevice by preference("voice_input_device", "")
     var voiceOutputDevice by preference("voice_output_device", "")
     var voiceInputVolume by preferenceFloat("voice_input_volume", 1.0f)
@@ -188,6 +211,12 @@ class Settings(private val settings: KmpSettings) {
         val folders = openGuildFolders.split(';').filter { it.isNotEmpty() }.toMutableSet()
         if (open) folders.add(key) else folders.remove(key)
         openGuildFolders = folders.joinToString(";")
+    }
+
+    /** Opens one folder and closes every other one, accordion-style. */
+    fun openGuildFolderExclusively(key: String) {
+        if (key.isBlank()) return
+        openGuildFolders = key
     }
 
     fun getLastChannel(guildId: String): String? {
@@ -296,4 +325,15 @@ enum class MessageSpacingMode {
     COMPACT,
     DEFAULT,
     SPACIOUS
+}
+
+enum class VoiceInputMode {
+    VOICE_ACTIVITY,
+    PUSH_TO_TALK
+}
+
+enum class VoiceInputProfile {
+    VOICE_ISOLATION,
+    STUDIO,
+    CUSTOM
 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -18,6 +19,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -72,7 +74,10 @@ import me.lampu.lampcord.shared.update.currentUpdateTarget
 import me.lampu.lampcord.shared.update.followsNightlyUpdates
 import me.lampu.lampcord.shared.update.installUpdate
 import me.lampu.lampcord.shared.update.releaseNotes
+import me.lampu.lampcord.shared.update.selectUpdateInstallMethod
 import me.lampu.lampcord.shared.utils.DateTimeUtils
+import me.lampu.lampcord.shared.utils.getPlatformName
+import me.lampu.lampcord.shared.utils.showToast
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
@@ -107,6 +112,7 @@ fun UpdatesContent(
     val channel = if (nightlyBuilds) UpdateChannel.NIGHTLY else UpdateChannel.STABLE
     val target = remember { currentUpdateTarget() }
     var expandedRelease by remember { mutableStateOf<GitHubRelease?>(null) }
+    var showInstallMethodDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(channel) {
         if (settingsStore.checkForUpdates) updateManager.check(channel)
@@ -159,14 +165,14 @@ fun UpdatesContent(
                         progress = { progress.coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Text(
-                        stringResource(Res.string.lampcord_settings_download_progress_fmt, (progress * 100).roundToInt()),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 } else {
                     LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
+                Text(
+                    progress?.let { stringResource(Res.string.lampcord_settings_download_progress_fmt, (it * 100).roundToInt()) } ?: "Downloading…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 TextButton(
                     onClick = { updateManager.cancelDownload() },
                     shapes = ButtonDefaults.shapes()
@@ -178,31 +184,53 @@ fun UpdatesContent(
 
         Material3SettingsGroup(
             title = stringResource(Res.string.lampcord_settings_general),
-            items = listOf(
-                switchSettingsItem(
-                    title = stringResource(Res.string.lampcord_settings_check_for_updates),
-                    checked = settingsStore.checkForUpdates,
-                    onCheckedChange = {
-                        settingsStore.checkForUpdates = it
-                        if (it) scope.launch { updateManager.check(channel, force = true) }
-                        else updateManager.reset()
-                    }
-                ),
-                switchSettingsItem(
-                    title = "Nightly builds",
-                    description = "Get a new build after every change. Nightly builds may be unstable.",
-                    checked = nightlyBuilds,
-                    onCheckedChange = { enabled ->
-                        settingsStore.updateChannel = if (enabled) "nightly" else "stable"
-                        scope.launch { updateManager.check(if (enabled) UpdateChannel.NIGHTLY else UpdateChannel.STABLE, force = true) }
-                    }
-                ),
-                switchSettingsItem(
-                    title = stringResource(Res.string.lampcord_settings_update_notifications),
-                    checked = settingsStore.updateNotifications,
-                    onCheckedChange = { settingsStore.updateNotifications = it }
-                ),
-            )
+            items = buildList {
+                add(
+                    switchSettingsItem(
+                        title = stringResource(Res.string.lampcord_settings_check_for_updates),
+                        checked = settingsStore.checkForUpdates,
+                        onCheckedChange = {
+                            settingsStore.checkForUpdates = it
+                            if (it) scope.launch { updateManager.check(channel, force = true) }
+                            else updateManager.reset()
+                        }
+                    )
+                )
+                add(
+                    switchSettingsItem(
+                        title = "Nightly builds",
+                        description = "Get a new build after every change. Nightly builds may be unstable.",
+                        checked = nightlyBuilds,
+                        onCheckedChange = { enabled ->
+                            settingsStore.updateChannel = if (enabled) "nightly" else "stable"
+                            scope.launch { updateManager.check(if (enabled) UpdateChannel.NIGHTLY else UpdateChannel.STABLE, force = true) }
+                        }
+                    )
+                )
+                if (getPlatformName() == "android") {
+                    add(
+                        Material3SettingsItem(
+                            title = { Text("Install method") },
+                            description = { Text(installMethodLabel(settingsStore.updateInstallMethod)) },
+                            onClick = { showInstallMethodDialog = true },
+                        )
+                    )
+                }
+                add(
+                    switchSettingsItem(
+                        title = "Auto-install updates",
+                        checked = settingsStore.autoInstallUpdates,
+                        onCheckedChange = { settingsStore.autoInstallUpdates = it }
+                    )
+                )
+                add(
+                    switchSettingsItem(
+                        title = stringResource(Res.string.lampcord_settings_update_notifications),
+                        checked = settingsStore.updateNotifications,
+                        onCheckedChange = { settingsStore.updateNotifications = it }
+                    )
+                )
+            }
         )
 
         if (releases.isNotEmpty()) {
@@ -223,6 +251,25 @@ fun UpdatesContent(
 
     expandedRelease?.let { release ->
         ReleaseNotesDialog(release = release, onDismiss = { expandedRelease = null })
+    }
+
+    if (showInstallMethodDialog) {
+        InstallMethodDialog(
+            current = settingsStore.updateInstallMethod,
+            onDismiss = { showInstallMethodDialog = false },
+            onSelect = { method ->
+                showInstallMethodDialog = false
+                scope.launch {
+                    val result = selectUpdateInstallMethod(method)
+                    when {
+                        result == "OK" -> settingsStore.updateInstallMethod = method
+                        result.startsWith("DENIED") -> showToast("Install method unavailable: ${result.removePrefix("DENIED:")}")
+                        result == "UNSUPPORTED" -> settingsStore.updateInstallMethod = method
+                        else -> showToast(result)
+                    }
+                }
+            }
+        )
     }
 }
 
@@ -252,7 +299,22 @@ fun UpdateDetailsContent(
     val channel = if (nightlyBuilds) UpdateChannel.NIGHTLY else UpdateChannel.STABLE
     val target = remember { currentUpdateTarget() }
     var installNote by remember { mutableStateOf<String?>(null) }
+    var autoInstallAttemptedFor by remember { mutableStateOf<String?>(null) }
     val pending = pendingRelease(state, target)
+
+    LaunchedEffect(state, settingsStore.autoInstallUpdates) {
+        val ready = state as? UpdateState.ReadyToInstall ?: return@LaunchedEffect
+        if (!settingsStore.autoInstallUpdates) return@LaunchedEffect
+        if (autoInstallAttemptedFor == ready.file) return@LaunchedEffect
+        val updateTarget = target ?: return@LaunchedEffect
+        autoInstallAttemptedFor = ready.file
+        val result = installUpdate(updateTarget, ready.file, ready.version)
+        installNote = when (result) {
+            is InstallResult.Unsupported -> result.reason
+            is InstallResult.Failed -> result.reason
+            InstallResult.Started -> null
+        }
+    }
 
     val installing = state is UpdateState.Downloading
     val title = when {
@@ -271,10 +333,14 @@ fun UpdateDetailsContent(
 
         if (state is UpdateState.Checking || installing) {
             val progress = downloadProgress ?: (state as? UpdateState.Downloading)?.progress
-            if (installing && progress != null) {
-                LinearWavyProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+            if (installing) {
+                if (progress != null) {
+                    LinearWavyProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                } else {
+                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
                 Text(
-                    stringResource(Res.string.lampcord_settings_download_progress_fmt, (progress * 100).roundToInt()),
+                    progress?.let { stringResource(Res.string.lampcord_settings_download_progress_fmt, (it * 100).roundToInt()) } ?: "Downloading…",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -407,6 +473,46 @@ private fun ReleaseNotesDialog(release: GitHubRelease, onDismiss: () -> Unit) {
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("Close") }
         }
+    )
+}
+
+private fun installMethodLabel(value: String): String = when (value.uppercase()) {
+    "ROOT" -> "Root"
+    "SHIZUKU" -> "Shizuku"
+    else -> "System (default)"
+}
+
+@Composable
+private fun InstallMethodDialog(
+    current: String,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit,
+) {
+    val options = listOf("SYSTEM" to "System (default)", "ROOT" to "Root", "SHIZUKU" to "Shizuku")
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Install method") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                options.forEach { (value, label) ->
+                    androidx.compose.material3.Surface(
+                        onClick = { onSelect(value) },
+                        shape = MaterialTheme.shapes.medium,
+                        color = androidx.compose.ui.graphics.Color.Transparent
+                    ) {
+                        androidx.compose.foundation.layout.Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = current.uppercase() == value, onClick = { onSelect(value) })
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
 

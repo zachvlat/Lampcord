@@ -27,6 +27,7 @@ import me.lampu.lampcord.shared.generated.resources.lampcord_appearance_offline_
 import me.lampu.lampcord.shared.generated.resources.lampcord_appearance_offline_icon_pack_desc
 import me.lampu.lampcord.shared.generated.resources.lampcord_appearance_remove
 import me.lampu.lampcord.shared.generated.resources.lampcord_appearance_retry
+import me.lampu.lampcord.shared.generated.resources.lampcord_settings_guild_list
 import org.jetbrains.compose.resources.stringResource
 import me.lampu.lampcord.shared.utils.importCustomFont
 import kotlinx.coroutines.launch
@@ -36,6 +37,7 @@ import org.koin.compose.koinInject
 fun AppearanceSettings(
     onNavigateToTheming: () -> Unit,
     onNavigateToNavigation: () -> Unit,
+    onNavigateToGuildList: () -> Unit,
     onBack: () -> Unit,
     settingsStore: SettingsStore = koinInject()
 ) {
@@ -46,6 +48,7 @@ fun AppearanceSettings(
         AppearanceSettingsContent(
             onNavigateToTheming = onNavigateToTheming,
             onNavigateToNavigation = onNavigateToNavigation,
+            onNavigateToGuildList = onNavigateToGuildList,
             settingsStore = settingsStore
         )
     }
@@ -56,6 +59,7 @@ fun AppearanceSettings(
 fun AppearanceSettingsContent(
     onNavigateToTheming: () -> Unit,
     onNavigateToNavigation: () -> Unit,
+    onNavigateToGuildList: () -> Unit,
     settingsStore: SettingsStore = koinInject()
 ) {
     val platform = remember { me.lampu.lampcord.shared.utils.getPlatformName() }
@@ -64,6 +68,19 @@ fun AppearanceSettingsContent(
     var useSystemWindowFrame by remember { mutableStateOf(me.lampu.lampcord.shared.settings.Settings.shared.enableSystemWindowFrame) }
     var minimizeToTrayOnClose by remember { mutableStateOf(me.lampu.lampcord.shared.settings.Settings.shared.minimizeToTrayOnClose) }
     var desktopTrayToggleOnClick by remember { mutableStateOf(me.lampu.lampcord.shared.settings.Settings.shared.desktopTrayToggleOnClick) }
+    var showGuildList by remember { mutableStateOf(false) }
+
+    if (showGuildList && isDesktop) {
+        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { showGuildList = false }) {
+                Icon(Icons.Rounded.ChevronLeft(), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Appearance")
+            }
+            GuildListSettingsContent(settingsStore)
+        }
+        return
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Material3SettingsGroup(
@@ -169,12 +186,22 @@ fun AppearanceSettingsContent(
                         onSelected = { settingsStore.messageSpacingMode = it }
                     )
                 )
-                if (!isMobile) return@buildList
+                if (isMobile) {
+                    add(
+                        navigationSettingsItem(
+                            icon = { Icons.Filled.BottomAppBar() },
+                            title = "Navigation Tabs",
+                            onClick = { onNavigateToNavigation() }
+                        )
+                    )
+                }
                 add(
                     navigationSettingsItem(
-                        icon = { Icons.Filled.BottomAppBar() },
-                        title = "Navigation Tabs",
-                        onClick = { onNavigateToNavigation() }
+                        icon = { Icons.Filled.Home() },
+                        title = stringResource(Res.string.lampcord_settings_guild_list),
+                        onClick = {
+                            if (isMobile) onNavigateToGuildList() else showGuildList = true
+                        }
                     )
                 )
             }
@@ -226,8 +253,8 @@ fun AppearanceSettingsContent(
                         label = {
                             when (it) {
                                 FontOption.SYSTEM -> "System"
-                                FontOption.INTER -> "Inter"
-                                FontOption.MAPLE_MONO -> "Maple Mono"
+                                FontOption.GG_SANS -> "gg sans"
+                                FontOption.GOOGLE_SANS_FLEX -> "Google Sans Flex"
                                 FontOption.CUSTOM -> "Custom"
                             }
                         },

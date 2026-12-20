@@ -266,6 +266,54 @@ class SettingsStore(
             me.lampu.lampcord.shared.settings.Settings.shared.floatingNavBar = value
         }
 
+    private var _horizontalGuildBar by mutableStateOf(me.lampu.lampcord.shared.settings.Settings.shared.horizontalGuildBar)
+    var horizontalGuildBar: Boolean
+        get() = _horizontalGuildBar
+        set(value) {
+            _horizontalGuildBar = value
+            me.lampu.lampcord.shared.settings.Settings.shared.horizontalGuildBar = value
+        }
+
+    private var _guildFolderColumns by mutableStateOf(me.lampu.lampcord.shared.settings.Settings.shared.guildFolderColumns)
+    var guildFolderColumns: Boolean
+        get() = _guildFolderColumns
+        set(value) {
+            _guildFolderColumns = value
+            me.lampu.lampcord.shared.settings.Settings.shared.guildFolderColumns = value
+        }
+
+    private var _guildFolderCloseOthers by mutableStateOf(me.lampu.lampcord.shared.settings.Settings.shared.guildFolderCloseOthers)
+    var guildFolderCloseOthers: Boolean
+        get() = _guildFolderCloseOthers
+        set(value) {
+            _guildFolderCloseOthers = value
+            me.lampu.lampcord.shared.settings.Settings.shared.guildFolderCloseOthers = value
+        }
+
+    private var _guildIconShape by mutableStateOf(me.lampu.lampcord.shared.settings.Settings.shared.guildIconShape)
+    var guildIconShape: String
+        get() = _guildIconShape
+        set(value) {
+            _guildIconShape = value
+            me.lampu.lampcord.shared.settings.Settings.shared.guildIconShape = value
+        }
+
+    private var _showChannelsAndRolesLink by mutableStateOf(me.lampu.lampcord.shared.settings.Settings.shared.showChannelsAndRolesLink)
+    var showChannelsAndRolesLink: Boolean
+        get() = _showChannelsAndRolesLink
+        set(value) {
+            _showChannelsAndRolesLink = value
+            me.lampu.lampcord.shared.settings.Settings.shared.showChannelsAndRolesLink = value
+        }
+
+    private var _mobileTopBar by mutableStateOf(me.lampu.lampcord.shared.settings.Settings.shared.mobileTopBar)
+    var mobileTopBar: Boolean
+        get() = _mobileTopBar
+        set(value) {
+            _mobileTopBar = value
+            me.lampu.lampcord.shared.settings.Settings.shared.mobileTopBar = value
+        }
+
     private var _navTabsOrderJson by mutableStateOf(me.lampu.lampcord.shared.settings.Settings.shared.navTabsOrderJson)
     var navTabsOrderJson: String
         get() = _navTabsOrderJson
@@ -328,6 +376,22 @@ class SettingsStore(
         set(value) {
             _updateChannel = value
             me.lampu.lampcord.shared.settings.Settings.shared.updateChannel = value
+        }
+
+    private var _updateInstallMethod by mutableStateOf(me.lampu.lampcord.shared.settings.Settings.shared.updateInstallMethod)
+    var updateInstallMethod: String
+        get() = _updateInstallMethod
+        set(value) {
+            _updateInstallMethod = value
+            me.lampu.lampcord.shared.settings.Settings.shared.updateInstallMethod = value
+        }
+
+    private var _autoInstallUpdates by mutableStateOf(me.lampu.lampcord.shared.settings.Settings.shared.autoInstallUpdates)
+    var autoInstallUpdates: Boolean
+        get() = _autoInstallUpdates
+        set(value) {
+            _autoInstallUpdates = value
+            me.lampu.lampcord.shared.settings.Settings.shared.autoInstallUpdates = value
         }
 
     private var _chatboxBackgroundOpacity by mutableStateOf(me.lampu.lampcord.shared.settings.Settings.shared.chatboxBackgroundOpacity)
@@ -604,6 +668,22 @@ class SettingsStore(
         set(value) {
             _noiseCancellation = value
             me.lampu.lampcord.shared.settings.Settings.shared.noiseCancellation = value
+        }
+
+    private var _voiceEchoCancellation by mutableStateOf(me.lampu.lampcord.shared.settings.Settings.shared.voiceEchoCancellation)
+    var voiceEchoCancellation: Boolean
+        get() = _voiceEchoCancellation
+        set(value) {
+            _voiceEchoCancellation = value
+            me.lampu.lampcord.shared.settings.Settings.shared.voiceEchoCancellation = value
+        }
+
+    private var _voiceAutomaticGainControl by mutableStateOf(me.lampu.lampcord.shared.settings.Settings.shared.voiceAutomaticGainControl)
+    var voiceAutomaticGainControl: Boolean
+        get() = _voiceAutomaticGainControl
+        set(value) {
+            _voiceAutomaticGainControl = value
+            me.lampu.lampcord.shared.settings.Settings.shared.voiceAutomaticGainControl = value
         }
 
     private var _httpProxyUrl by mutableStateOf(me.lampu.lampcord.shared.settings.Settings.shared.httpProxyUrl)

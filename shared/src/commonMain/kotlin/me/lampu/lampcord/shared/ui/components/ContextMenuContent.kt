@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import me.lampu.lampcord.shared.ui.icons.Icon
 import me.lampu.lampcord.shared.ui.kit.handCursor
+import me.lampu.lampcord.shared.utils.performIfEnabled
 
 /**
  * Groups context actions the way Metrolist builds its menus: one connected
@@ -51,11 +52,12 @@ internal fun groupContextMenuItems(items: List<ContextMenuItem>): List<Pair<Stri
 internal fun matchMenuGroupCorners(item: Shape, group: Shape, index: Int, count: Int): Shape {
     val itemShape = item as? CornerBasedShape ?: return item
     val outer = androidx.compose.foundation.shape.CornerSize(16.dp)
+    val inner = androidx.compose.foundation.shape.CornerSize(4.dp)
     return itemShape.copy(
-        topStart = if (index == 0) outer else itemShape.topStart,
-        topEnd = if (index == 0) outer else itemShape.topEnd,
-        bottomStart = if (index == count - 1) outer else itemShape.bottomStart,
-        bottomEnd = if (index == count - 1) outer else itemShape.bottomEnd
+        topStart = if (index == 0) outer else inner,
+        topEnd = if (index == 0) outer else inner,
+        bottomStart = if (index == count - 1) outer else inner,
+        bottomEnd = if (index == count - 1) outer else inner
     )
 }
 
@@ -205,7 +207,7 @@ internal fun ContextMenuSheetContent(
                             .fillMaxWidth()
                             .clip(shape)
                             .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                haptic.performIfEnabled(HapticFeedbackType.LongPress)
                                 onDismiss()
                                 item.onClick()
                             },

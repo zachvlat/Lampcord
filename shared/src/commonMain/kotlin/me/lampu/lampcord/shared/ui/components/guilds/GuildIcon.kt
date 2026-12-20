@@ -41,6 +41,7 @@ import me.lampu.lampcord.shared.state.ProfileStore
 import me.lampu.lampcord.shared.state.SettingsStore
 import me.lampu.lampcord.shared.state.UserGuildSettingsStore
 import me.lampu.lampcord.shared.state.UserStore
+import me.lampu.lampcord.shared.ui.baseplates.GuildIndicatorStyle
 import me.lampu.lampcord.shared.ui.baseplates.RegularGuildItem
 import me.lampu.lampcord.shared.ui.LocalCurrentUser
 import me.lampu.lampcord.shared.ui.components.*
@@ -71,7 +72,11 @@ fun GuildIcon(
     onDragEnd: () -> Unit = {},
     onDragCancel: () -> Unit = {},
     isDragging: Boolean = false,
-    dragOffset: Float = 0f
+    dragOffset: Float = 0f,
+    horizontalDrag: Boolean = false,
+    tooltipAnchor: TooltipAnchorPosition = TooltipAnchorPosition.End,
+    indicatorStyle: GuildIndicatorStyle = GuildIndicatorStyle.FLOATING,
+    unreadOnLeft: Boolean = true
 ) {
     val canArrange = getPlatformName() == "android"
     var contextMenuRequest by remember { mutableStateOf(0) }
@@ -128,7 +133,7 @@ fun GuildIcon(
     }
 
     ExpressiveTooltip(
-        anchorPosition = TooltipAnchorPosition.End,
+        anchorPosition = tooltipAnchor,
         content = tooltipText(guild.name ?: "Server"),
         anchor = {
             ContextMenu(
@@ -140,7 +145,10 @@ fun GuildIcon(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .graphicsLayer(clip = false)
-                        .graphicsLayer { translationY = if (isDragging) dragOffset else 0f }
+                        .graphicsLayer {
+                            if (horizontalDrag) translationX = if (isDragging) dragOffset else 0f
+                            else translationY = if (isDragging) dragOffset else 0f
+                        }
                         .pointerInput(canArrange) {
                             if (canArrange) {
                                 awaitPointerEventScope {
@@ -176,7 +184,10 @@ fun GuildIcon(
                                                 break
                                             }
                                             change.consume()
-                                            onDrag((change.position - change.previousPosition).y)
+                                            onDrag(
+                                                (change.position - change.previousPosition)
+                                                    .let { if (horizontalDrag) it.x else it.y }
+                                            )
                                         }
                                     }
                                 }
@@ -189,6 +200,9 @@ fun GuildIcon(
                         isMonogram = iconUrl == null,
                         isMuted = isMuted,
                         onClick = onClick,
+                        indicatorStyle = indicatorStyle,
+                        selectionSeed = guild.id,
+                        unreadOnLeft = unreadOnLeft,
                         selectedColor = if (iconUrl == null) MaterialTheme.colorScheme.primary else Color.Transparent,
                         unselectedColor = if (iconUrl == null) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
                         monogramSelectedColor = if (iconUrl == null) MaterialTheme.colorScheme.onPrimary else Color.Transparent,

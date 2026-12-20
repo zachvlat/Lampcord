@@ -11,6 +11,8 @@ import me.lampu.lampcord.shared.model.*
 import me.lampu.lampcord.shared.voice.notifyIncomingCall
 import me.lampu.lampcord.shared.voice.startVoiceSession
 import me.lampu.lampcord.shared.voice.stopVoiceSession
+import me.lampu.lampcord.shared.sounds.AppSound
+import me.lampu.lampcord.shared.sounds.playAppSound
 
 class VoiceStore(
     private val gatewayManager: GatewayManager,
@@ -20,7 +22,8 @@ class VoiceStore(
     private val guildStore: GuildStore,
     private val settingsStore: SettingsStore,
     private val json: Json,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val readStateStore: ReadStateStore
 ) : GatewayEventHandler {
     override val supportedEvents = setOf("VOICE_STATE_UPDATE", "VOICE_SERVER_UPDATE", "CALL_CREATE", "CALL_UPDATE", "CALL_DELETE", "READY_SUPPLEMENTAL", "GUILD_CREATE", "GUILD_DELETE",
         "STREAM_CREATE", "STREAM_SERVER_UPDATE", "STREAM_UPDATE", "STREAM_DELETE")
@@ -153,6 +156,7 @@ class VoiceStore(
             return
         }
         activeChannel = channel
+        readStateStore.setVoiceChannel(channel.id)
         currentVoiceState = null
         server = null
         connectedServer = null
@@ -189,6 +193,7 @@ class VoiceStore(
         stopStreamLocal()
         activeChannel?.let { channel -> userStore.currentUser.value?.id?.let { voiceStates[channel.guild_id ?: "@me"]?.remove(it) } }
         activeChannel = null
+        readStateStore.setVoiceChannel(null)
         currentVoiceState = null
         server = null
         connectedServer = null
@@ -334,6 +339,7 @@ class VoiceStore(
             // the READY snapshot omitted self); still follow it instead of dropping it.
             val moved = guildStore.allGuildChannels.value[state.channel_id] ?: Channel(state.channel_id, 2, state.guild_id)
             activeChannel = moved
+            readStateStore.setVoiceChannel(moved.id)
             stopStreamLocal()
             connectedServer = null
             voiceGatewayManager.disconnect()

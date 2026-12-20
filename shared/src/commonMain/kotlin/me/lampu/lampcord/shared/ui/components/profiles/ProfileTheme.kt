@@ -16,6 +16,7 @@ import me.lampu.lampcord.shared.state.SettingsStore
 import com.materialkolor.PaletteStyle
 import me.lampu.lampcord.shared.ui.theme.rememberPlatformColorScheme
 import me.lampu.lampcord.shared.utils.Logging
+import kotlin.math.pow
 
 internal data class ResolvedProfileTheme(
     val theme: ProfileTheme,
@@ -86,15 +87,21 @@ internal fun rememberProfileTheme(
             }
 
             base?.let { colors ->
-                if (colors.size >= 2) colors else {
-                    val c = colors[0]
-                    val c2 = ModernProfileColors.mix(c, 0xFFFFFFFF.toInt(), 0.12)
-                    listOf(c, c2)
-                }
+                val primary = colors[0]
+                val secondary = colors.getOrNull(1) ?: lightenArgb(primary, 0.12f)
+                listOf(primary, secondary)
             }
         }
 
-        val isDark = colorScheme.surface.luminance() < 0.5f
+        val isLightProfile = remember(themeColors) {
+            if (themeColors == null || themeColors.size < 2) return@remember false
+            // Same threshold as ModernProfiles plugin: only treat as light when both colors are very light.
+            val base1Lum = argbLuminance(themeColors[0])
+            val base2Lum = argbLuminance(themeColors[1])
+            base1Lum > 0.7 && base2Lum > 0.75
+        }
+
+        val isDark = if (themeColors != null && themeColors.size >= 2) !isLightProfile else colorScheme.surface.luminance() < 0.5f
 
         val profileSeed = remember(themeColors) {
             themeColors?.get(0)?.let { Color(it or 0xFF000000.toInt()) } ?: colorScheme.primary
@@ -107,76 +114,72 @@ internal fun rememberProfileTheme(
             useMaterialYou = false
         )
 
-        val theme = remember(themeColors, colorScheme, profileScheme) {
+        val theme = remember(themeColors, colorScheme, profileScheme, isLightProfile) {
             if (themeColors != null && themeColors.size >= 2) {
-                val primary = themeColors[0]
-                val accent = themeColors[1]
+                val primary = Color(themeColors[0] or 0xFF000000.toInt())
+                val accent = Color(themeColors[1] or 0xFF000000.toInt())
 
-                val (h1, s1, l1) = ModernProfileColors.rgbToHsl(primary)
-                val (h2, s2, l2) = ModernProfileColors.rgbToHsl(accent)
+                if (isLightProfile) {
+                    // ModernProfiles-style blending for light mode (same luminance threshold).
+                    val base1 = themeColors[0]
+                    val base2 = themeColors[1]
+                    val (h1, s1, l1) = rgbToHsl(base1)
+                    val (h2, s2, l2) = rgbToHsl(base2)
 
-                val base1Lum = ModernProfileColors.getLuminance(primary)
-                val base2Lum = ModernProfileColors.getLuminance(accent)
-                val isLightMode = base1Lum > 0.7 && base2Lum > 0.75
+                    val gradColor1 = hslToArgb(h1, (s1 * 0.85).coerceIn(0.0, 1.0), (l1 * 0.88).coerceIn(0.0, 1.0))
+                    val gradColor2Raw = hslToArgb(h2, (s2 * 0.75).coerceIn(0.0, 1.0), (l2 * 1.05).coerceIn(0.0, 1.0))
+                    val gradColor2 = if (kotlin.math.abs(gradColor1 - gradColor2Raw) < 0x202020) {
+                        hslToArgb((h2 + 15.0) % 360.0, (s2 * 0.65).coerceIn(0.0, 1.0), (l2 * 1.15).coerceIn(0.0, 1.0))
+                    } else gradColor2Raw
 
-                val bg1 = if (base1Lum > 0.4) {
-                    Color(ModernProfileColors.hslToRgb(h1, s1 * 0.8, (l1 * 0.88).coerceIn(0.0, 1.0)))
+                    // Light mode: keep cards light (same as plugin: cardL = bl).
+                    val cardColor = hslToArgb(h1, (s1 * 0.90).coerceIn(0.0, 1.0), l1)
+                    val edge1 = hslToArgb(h1, (s1 * 0.85).coerceIn(0.0, 1.0), (l1 * 0.92).coerceIn(0.0, 1.0))
+                    val edge2 = hslToArgb(h2, (s2 * 0.75).coerceIn(0.0, 1.0), (l2 * 0.96).coerceIn(0.0, 1.0))
+
+                    ProfileTheme(
+                        backgroundBrush = Brush.verticalGradient(listOf(Color(gradColor1), Color(gradColor2))),
+                        outerBorderBrush = Brush.verticalGradient(listOf(Color(edge1), Color(edge2))),
+                        bodyOverlayColor = Color.White.copy(alpha = 0.10f),
+                        cardColor = Color(cardColor).copy(alpha = 0.72f),
+                        tagColor = Color(gradColor1).copy(alpha = 0.45f),
+                        contentColor = Color(0xFF1A1A1A),
+                        cutoutColor = Color(gradColor1),
+                        pfpBorderBrush = Brush.verticalGradient(listOf(Color(edge1), Color(edge2))),
+                        primaryAccent = primary,
+                        buttonColor = Color(cardColor),
+                        buttonTextColor = Color(0xFF1A1A1A),
+                        isCustom = true,
+                        customTextColor = Color(0xFF1A1A1A),
+                        themeColors = listOf(primary, accent),
+                        chipColor = Color(cardColor).copy(alpha = 0.85f),
+                        chipTextColor = Color(0xFF1A1A1A),
+                        secondaryTextColor = Color(0xFF3A3A3A),
+                    )
                 } else {
-                    Color(ModernProfileColors.hslToRgb(h1, s1, (l1 * 0.65).coerceIn(0.0, 1.0)))
-                }
+                    val primaryDark = darkenArgb(themeColors[0], 0.60f)
+                    val accentDark = darkenArgb(themeColors[1], 0.60f)
 
-                val bg2 = if (base2Lum > 0.4) {
-                    Color(ModernProfileColors.hslToRgb(h2, s2 * 0.8, (l2 * 1.05).coerceIn(0.0, 1.0)))
-                } else {
-                    Color(ModernProfileColors.hslToRgb(h2, s2, (l2 * 0.65).coerceIn(0.0, 1.0)))
+                    ProfileTheme(
+                        backgroundBrush = Brush.verticalGradient(0.0f to primaryDark, 0.35f to primaryDark, 1.0f to accentDark),
+                        outerBorderBrush = Brush.verticalGradient(listOf(primaryDark, accentDark)),
+                        bodyOverlayColor = Color.Black.copy(alpha = 0.22f),
+                        cardColor = darkenArgb(themeColors[0], 0.72f).copy(alpha = 0.72f),
+                        tagColor = primaryDark.copy(alpha = 0.45f),
+                        contentColor = profileScheme.onSurface,
+                        cutoutColor = primaryDark,
+                        pfpBorderBrush = Brush.verticalGradient(listOf(primaryDark, accentDark)),
+                        primaryAccent = primary,
+                        buttonColor = profileScheme.secondary,
+                        buttonTextColor = profileScheme.onSecondary,
+                        isCustom = true,
+                        customTextColor = null,
+                        themeColors = listOf(primary, accent),
+                        chipColor = profileScheme.surfaceContainerHigh,
+                        chipTextColor = profileScheme.onSurface,
+                        secondaryTextColor = profileScheme.onSurfaceVariant,
+                    )
                 }
-
-                val b1 = if (isLightMode) {
-                    Color(ModernProfileColors.hslToRgb(h1, (s1 * 1.15).coerceIn(0.0, 1.0), (l1 * 0.8).coerceIn(0.0, 1.0)))
-                } else {
-                    Color(ModernProfileColors.hslToRgb(h1, (s1 * 1.15).coerceIn(0.0, 1.0), (l1 * 1.3).coerceIn(0.0, 1.0)))
-                }
-                val b2 = if (isLightMode) {
-                    Color(ModernProfileColors.hslToRgb(h2, (s2 * 1.15).coerceIn(0.0, 1.0), (l2 * 0.8).coerceIn(0.0, 1.0)))
-                } else {
-                    Color(ModernProfileColors.hslToRgb(h2, (s2 * 1.15).coerceIn(0.0, 1.0), (l2 * 1.3).coerceIn(0.0, 1.0)))
-                }
-
-                val avgLum = (base1Lum + base2Lum) / 2.0
-                val bodyOverlayColor = if (isLightMode) {
-                    when {
-                        avgLum >= 0.85 -> Color.White.copy(alpha = 0.0f)
-                        else -> Color.White.copy(alpha = 0.1f)
-                    }
-                } else {
-                    Color.Black.copy(alpha = 0.45f)
-                }
-
-                val cardL = if (isLightMode) {
-                    l1
-                } else {
-                    (l1 * 0.12).coerceIn(0.01, 0.1)
-                }
-                val cardS = (s1 * 0.85).coerceIn(0.0, 1.0)
-                val cardColor = Color(ModernProfileColors.hslToRgb(h1, cardS, cardL))
-
-                val resolvedTextColor = if (isLightMode) Color.Black else Color.White
-                ProfileTheme(
-                    backgroundBrush = Brush.verticalGradient(0.0f to bg1, 0.35f to bg1, 1.0f to bg2),
-                    outerBorderBrush = Brush.verticalGradient(listOf(b1, b2)),
-                    bodyOverlayColor = bodyOverlayColor,
-                    cardColor = cardColor,
-                    tagColor = profileSeed.copy(alpha = 0.4f),
-                    contentColor = resolvedTextColor,
-                    cutoutColor = bg1,
-                    pfpBorderBrush = Brush.verticalGradient(listOf(Color(primary or 0xFF000000.toInt()), Color(accent or 0xFF000000.toInt()))),
-                    primaryAccent = Color(primary or 0xFF000000.toInt()),
-                    buttonColor = profileScheme.secondary,
-                    buttonTextColor = profileScheme.onSecondary,
-                    isCustom = true,
-                    customTextColor = resolvedTextColor,
-                    themeColors = listOf(Color(primary or 0xFF000000.toInt()), Color(accent or 0xFF000000.toInt()))
-                )
             } else {
                 val primary = colorScheme.primary
                 val surface = colorScheme.surfaceContainer
@@ -194,8 +197,95 @@ internal fun rememberProfileTheme(
                     primaryAccent = primary,
                     buttonColor = profileScheme.primary,
                     buttonTextColor = profileScheme.onPrimary,
+                    chipColor = profileScheme.surfaceContainerHigh,
+                    chipTextColor = profileScheme.onSurface,
+                    secondaryTextColor = profileScheme.onSurfaceVariant,
                 )
             }
         }
     return ResolvedProfileTheme(theme, customProfile, profileScheme)
+}
+
+private fun lightenArgb(color: Int, amount: Float): Int {
+    val argb = color or 0xFF000000.toInt()
+    val r = (argb ushr 16) and 0xFF
+    val g = (argb ushr 8) and 0xFF
+    val b = argb and 0xFF
+    val nr = (r + ((255 - r) * amount)).toInt().coerceIn(0, 255)
+    val ng = (g + ((255 - g) * amount)).toInt().coerceIn(0, 255)
+    val nb = (b + ((255 - b) * amount)).toInt().coerceIn(0, 255)
+    return (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
+}
+
+private fun darkenArgb(color: Int, amount: Float): Color {
+    val argb = color or 0xFF000000.toInt()
+    val r = ((argb ushr 16) and 0xFF)
+    val g = ((argb ushr 8) and 0xFF)
+    val b = (argb and 0xFF)
+    val nr = (r * (1f - amount)).toInt().coerceIn(0, 255)
+    val ng = (g * (1f - amount)).toInt().coerceIn(0, 255)
+    val nb = (b * (1f - amount)).toInt().coerceIn(0, 255)
+    return Color((0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb)
+}
+
+private fun mixArgb(a: Int, b: Int, t: Float): Color {
+    val ar = (a shr 16) and 0xFF
+    val ag = (a shr 8) and 0xFF
+    val ab = a and 0xFF
+    val br = (b shr 16) and 0xFF
+    val bg = (b shr 8) and 0xFF
+    val bb = b and 0xFF
+    val rr = (ar * (1f - t) + br * t).toInt().coerceIn(0, 255)
+    val rg = (ag * (1f - t) + bg * t).toInt().coerceIn(0, 255)
+    val rb = (ab * (1f - t) + bb * t).toInt().coerceIn(0, 255)
+    return Color((0xFF shl 24) or (rr shl 16) or (rg shl 8) or rb)
+}
+
+private fun argbLuminance(color: Int): Double {
+    val r = ((color shr 16) and 0xFF) / 255.0
+    val g = ((color shr 8) and 0xFF) / 255.0
+    val b = (color and 0xFF) / 255.0
+    fun channel(v: Double): Double = if (v <= 0.03928) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+}
+
+private fun rgbToHsl(color: Int): Triple<Double, Double, Double> {
+    val r = ((color shr 16) and 0xFF) / 255.0
+    val g = ((color shr 8) and 0xFF) / 255.0
+    val b = (color and 0xFF) / 255.0
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    var h = 0.0
+    val l = (max + min) / 2.0
+    val d = max - min
+    val s = if (d == 0.0) 0.0 else d / (1.0 - kotlin.math.abs(2.0 * l - 1.0))
+    if (d != 0.0) {
+        h = when (max) {
+            r -> ((g - b) / d) % 6.0
+            g -> ((b - r) / d) + 2.0
+            else -> ((r - g) / d) + 4.0
+        }
+        h *= 60.0
+        if (h < 0) h += 360.0
+    }
+    return Triple(h, s, l)
+}
+
+private fun hslToArgb(h: Double, s: Double, l: Double): Int {
+    val c = (1 - kotlin.math.abs(2 * l - 1)) * s
+    val hh = h / 60.0
+    val x = c * (1 - kotlin.math.abs(hh % 2 - 1))
+    val (r1, g1, b1) = when {
+        hh < 1 -> Triple(c, x, 0.0)
+        hh < 2 -> Triple(x, c, 0.0)
+        hh < 3 -> Triple(0.0, c, x)
+        hh < 4 -> Triple(0.0, x, c)
+        hh < 5 -> Triple(x, 0.0, c)
+        else -> Triple(c, 0.0, x)
+    }
+    val m = l - c / 2.0
+    val rr = ((r1 + m) * 255.0).toInt().coerceIn(0, 255)
+    val rg = ((g1 + m) * 255.0).toInt().coerceIn(0, 255)
+    val rb = ((b1 + m) * 255.0).toInt().coerceIn(0, 255)
+    return (0xFF shl 24) or (rr shl 16) or (rg shl 8) or rb
 }

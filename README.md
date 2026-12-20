@@ -19,14 +19,8 @@
   <a href="https://github.com/sponsors/l6t9"><img src="https://img.shields.io/badge/Sponsor-GitHub-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor" height="32" /></a>
 </p>
 
-<p align="center">
-  <a href="README.md"><img src="assets/readme/ui/theme-dark-on.svg" height="40" alt="Dark theme" /></a><a href="README.light.md"><img src="assets/readme/ui/theme-light-off.svg" height="40" alt="Light theme" /></a>
-</p>
-
 > [!WARNING]
 > **Lampcord is in beta.** It is still in development and may not be ready for day-to-day use.
->
-> Lampcord is a third-party open-source client and is **not** affiliated with, endorsed by, or sponsored by Discord Inc. Using a third-party client may violate Discord's Terms of Service. Use it at your own risk.
 
 ## <img src="assets/readme/icons/features.svg" width="32" height="32" align="absmiddle" alt="" /> Features
 
@@ -70,8 +64,8 @@
 <h3>macOS</h3>
 <p><sub>macOS 12+ · unsigned DMG</sub></p>
 <p>
-  <a href="https://github.com/l6t9/Lampcord/releases/download/stable/lampcord-desktop-macos.dmg"><img alt="Download Lampcord for macOS (Stable)" src="assets/badges/platform/macos-apple-silicon.svg"></a>
-  <a href="https://github.com/l6t9/Lampcord/releases/tag/nightly"><img alt="Download Lampcord for macOS (Nightly)" src="assets/badges/platform/macos-intel.svg"></a>
+  <a href="https://github.com/l6t9/Lampcord/releases/download/stable/lampcord-desktop-macos-arm64.dmg"><img alt="Download Lampcord for macOS Apple Silicon (Stable)" src="assets/badges/platform/macos-apple-silicon.svg"></a>
+  <a href="https://github.com/l6t9/Lampcord/releases/download/stable/lampcord-desktop-macos-x64.dmg"><img alt="Download Lampcord for macOS Intel (Stable)" src="assets/badges/platform/macos-intel.svg"></a>
 </p>
 <p><sub>The macOS DMG is unsigned. After download, macOS may require <code>xattr -d com.apple.quarantine</code> before first launch.</sub></p>
 

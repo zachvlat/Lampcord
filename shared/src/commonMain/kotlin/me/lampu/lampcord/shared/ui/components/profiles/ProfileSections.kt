@@ -9,8 +9,11 @@ import org.jetbrains.compose.resources.stringResource
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,9 +76,12 @@ fun ProfileSections(
     showMemberSince: Boolean = false,
     showMutualsInConnections: Boolean = true,
     onOpenFriends: (() -> Unit)? = null,
+    onExpand: (() -> Unit)? = null,
+    showActivity: Boolean = true,
     guildStore: GuildStore = koinInject(),
     presenceStore: PresenceStore = koinInject(),
-    userStore: UserStore = koinInject()
+    userStore: UserStore = koinInject(),
+    profileStore: ProfileStore = koinInject()
 ) {
     val user = profile.user
     val userMeta = profile.user_profile
@@ -85,8 +91,8 @@ fun ProfileSections(
     val currentUser by userStore.currentUser.collectAsState()
     val uriHandler = LocalUriHandler.current
 
-    val profileTextColor = theme.customTextColor ?: MaterialTheme.colorScheme.onSurface
-    val profileSecondaryTextColor = theme.customTextColor ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val profileTextColor = theme.customTextColor ?: theme.contentColor
+    val profileSecondaryTextColor = theme.customTextColor ?: theme.secondaryTextColor
 
     val bio = (guildMeta?.bio?.takeIf { it.isNotBlank() }
         ?: userMeta?.bio?.takeIf { it.isNotBlank() }
@@ -186,7 +192,7 @@ fun ProfileSections(
             }
         }
 
-        if (activities.isNotEmpty()) {
+        if (showActivity && activities.isNotEmpty()) {
             Column {
                 ProfileSectionHeader("Activity", profileTextColor)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -214,7 +220,7 @@ fun ProfileSections(
                         roles.mapNotNull { id -> guild.roles.find { it.id == id } }
                             .sortedByDescending { it.position }
                             .forEach { role ->
-                                RoleBadge(role)
+                                RoleBadge(role, containerColor = theme.chipColor, contentColor = theme.chipTextColor)
                             }
                     }
                 }
@@ -339,11 +345,56 @@ fun ProfileSections(
                 }
             }
         }
+
+        if (!isExpanded && !roles.isNullOrEmpty() && guild != null && getPlatformName() !in setOf("android", "ios")) {
+            val sortedRoles = roles.mapNotNull { id -> guild.roles.find { it.id == id } }.sortedByDescending { it.position }
+            if (sortedRoles.isNotEmpty()) {
+                Column {
+                    ProfileSectionHeader("Roles", profileTextColor)
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
+                    ) {
+                        sortedRoles.take(3).forEach { role ->
+                            RoleBadge(role, containerColor = theme.chipColor, contentColor = theme.chipTextColor)
+                        }
+                        val remaining = sortedRoles.size - 3
+                        if (remaining > 0) {
+                            Surface(
+                                color = theme.chipColor,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { profileStore.openFullProfile() }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "+$remaining",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = theme.chipTextColor,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RoleBadge(role: me.lampu.lampcord.shared.model.Role) {
+private fun RoleBadge(
+    role: me.lampu.lampcord.shared.model.Role,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+) {
     val roleColors = remember<List<Color>?>(role) {
         val c = role.colors
         if (c?.secondary_color != null) {
@@ -394,12 +445,19 @@ private fun RoleBadge(role: me.lampu.lampcord.shared.model.Role) {
         } else null
     }
     Surface(
-        color = baseColor.copy(alpha = 0.16f),
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, baseColor.copy(alpha = 0.28f))
+        color = containerColor,
+        shape = RoundedCornerShape(12.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier
+                .combinedClickable(
+                    onClick = {},
+                    onLongClick = {
+                        setClipboardText(role.id)
+                        showToast("Copied role ID")
+                    }
+                )
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -415,7 +473,7 @@ private fun RoleBadge(role: me.lampu.lampcord.shared.model.Role) {
             Text(
                 text = role.name,
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = contentColor,
                 maxLines = 1,
                 modifier = if (!Settings.shared.marqueeEnabled) Modifier else Modifier.basicMarquee(
                     iterations = if (getPlatformName() == "windows") 1 else Int.MAX_VALUE,
@@ -423,6 +481,10 @@ private fun RoleBadge(role: me.lampu.lampcord.shared.model.Role) {
                     velocity = 30.dp
                 )
             )
+            if (role.icon != null || role.unicode_emoji != null) {
+                Spacer(Modifier.width(6.dp))
+                me.lampu.lampcord.shared.ui.components.RoleIcon(role, size = 14.dp)
+            }
         }
     }
 }

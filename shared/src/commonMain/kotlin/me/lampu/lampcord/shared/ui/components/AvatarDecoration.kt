@@ -49,7 +49,8 @@ fun AvatarWithDecoration(
     }
     var avatarCandidateIndex by remember(avatarCandidates) { mutableStateOf(0) }
 
-    val shouldAnimate = !Settings.shared.reduceMotion && animated && (isHovered || forceAnimate)
+    val hoverAnimates = isHovered && getPlatformName() == "desktop"
+    val shouldAnimate = !Settings.shared.reduceMotion && animated && (hoverAnimates || forceAnimate)
     val sizePx = with(LocalDensity.current) { size.roundToPx() }
 
     Box(modifier = modifier.size(size)) {
@@ -92,7 +93,8 @@ fun AvatarWithDecoration(
                 filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
                 showPlaceholder = false,
                 size = decorationPx,
-                allowAnimation = shouldAnimate
+                allowAnimation = shouldAnimate,
+                assumeAnimated = shouldAnimate
             )
         }
 

@@ -87,7 +87,7 @@ val storeModule = module {
     single { UserStore() }
     single { EntityStore(get()) }
     single { SelectionStore() }
-    single { ReadStateStore(get(), get(), get()) }
+    single { ReadStateStore(get(), get(), get(), get(), get(), get()) }
     single { UserGuildSettingsStore() }
     single { AppErrorStore() }
     single { PresenceStore(userApi = get()) }
@@ -114,7 +114,8 @@ val storeModule = module {
     single {
         VoiceStore(
             gatewayManager = get(), voiceGatewayManager = get(), channelApi = get(), userStore = get(),
-            guildStore = get(), settingsStore = get(), json = get(), scope = get()
+            guildStore = get(), settingsStore = get(), json = get(), scope = get(),
+            readStateStore = get()
         )
     }
     single {
@@ -132,6 +133,8 @@ val storeModule = module {
     single {
         CommandStore(
             guildApi = get(),
+            userApi = get(),
+            restClient = get(),
             messageStore = get(),
             userStore = get(),
             errorStore = get(),
@@ -155,7 +158,8 @@ val storeModule = module {
             channelApi = get(), guildApi = get(), messageApi = get(), userApi = get(),
             guildStore = get(), memberListStore = get(), messageStore = get(), userStore = get(),
             readStateStore = get(), profileStore = get(), commandStore = get(), selectionStore = get(),
-            finderStore = get(), notifier = getOrNull<MessageNotifier>(), scope = get()
+            finderStore = get(), notifier = getOrNull<MessageNotifier>(), scope = get(),
+            gatewayManager = get()
         )
     }
     single { NotificationStore(scope = get()) }
@@ -196,7 +200,8 @@ val storeModule = module {
     single {
         GuildEventHandler(
             json = get(), entityStore = get(), guildStore = get(), navigationStore = get(),
-            settingsStore = get(), userStore = get(), presenceStore = get()
+            settingsStore = get(), userStore = get(), presenceStore = get(),
+            readStateStore = get()
         )
     }
     single {

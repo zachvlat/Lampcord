@@ -33,7 +33,10 @@ data class ProfileTheme(
     val buttonTextColor: Color,
     val isCustom: Boolean = false,
     val customTextColor: Color? = null,
-    val themeColors: List<Color> = emptyList()
+    val themeColors: List<Color> = emptyList(),
+    val chipColor: Color = cardColor,
+    val chipTextColor: Color = contentColor,
+    val secondaryTextColor: Color = contentColor.copy(alpha = 0.75f),
 )
 
 private const val DISCORD_CDN = "https://cdn.discordapp.com"

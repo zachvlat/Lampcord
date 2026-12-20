@@ -62,9 +62,9 @@ class MessageStore(
     private val scope: CoroutineScope
 ) {
     private companion object {
-        const val CACHE_MAX_CHANNELS = 50
-        const val CACHE_MAX_MESSAGES_PER_CHANNEL = 300
-        const val CACHE_MAX_MESSAGES_ACTIVE_CHANNEL = 800
+        const val CACHE_MAX_CHANNELS = 120
+        const val CACHE_MAX_MESSAGES_PER_CHANNEL = 150
+        const val CACHE_MAX_MESSAGES_ACTIVE_CHANNEL = 4000
         const val TYPING_EMISSION_INTERVAL_MS = 10_000L
     }
 
@@ -105,6 +105,7 @@ class MessageStore(
 
     var scrollToMessageId by mutableStateOf<String?>(null)
     var highlightedMessageId by mutableStateOf<String?>(null)
+    var hoveredMessageId by mutableStateOf<String?>(null)
 
     private val queues = mutableMapOf<String, PendingSendQueue>()
     private val queuesMutex = Mutex()
@@ -193,7 +194,9 @@ class MessageStore(
         scope.launch {
             var previousChannelId: String? = null
             selectionStore.activeChannelIdFlow.collect { channelId ->
-                previousChannelId?.let { trimChannelMessages(it) }
+                // Don't trim on switch: trimming the previous channel to the
+                // inactive limit discards loaded history and makes backscroll
+                // appear broken when returning. LRU eviction bounds total cache.
                 previousChannelId = channelId
                 _activeMessages.value =
                     if (channelId == null) emptyList() else messageCache[channelId] ?: emptyList()
@@ -325,13 +328,17 @@ class MessageStore(
         return messageCache[channelId]?.isNotEmpty() == true
     }
 
+    fun cachedMessages(channelId: String): List<Message> = messageCache[channelId] ?: emptyList()
+
     private fun recordAccess(channelId: String) {
         channelAccessOrder.remove(channelId)
         channelAccessOrder.add(channelId)
-        if (channelAccessOrder.size > CACHE_MAX_CHANNELS) {
-            val oldest = channelAccessOrder.removeAt(0)
+        while (channelAccessOrder.size > CACHE_MAX_CHANNELS) {
+            val active = selectionStore.activeChannelIdFlow.value
+            val oldestIndex = channelAccessOrder.indexOfFirst { it != active }
+            if (oldestIndex == -1) break
+            val oldest = channelAccessOrder.removeAt(oldestIndex)
             messageCache.remove(oldest)
-            publishMessages(oldest)
             _hasMoreHistory.update { it + (oldest to true) }
         }
         trimChannelMessages(channelId)
@@ -716,6 +723,14 @@ class MessageStore(
             forwardFrom = message,
             guildId = targetChannel.guild_id
         )
+    }
+
+    fun insertLocalMessage(channelId: String, message: Message) {
+        val channelMessages = messageCache.getOrPut(channelId) { mutableListOf() }.toMutableList()
+        // The chat list is reverse-layout, so index 0 is the newest message.
+        channelMessages.add(0, preprocess(message))
+        messageCache[channelId] = channelMessages
+        publishMessages(channelId)
     }
 
     fun sendMessageDraft(

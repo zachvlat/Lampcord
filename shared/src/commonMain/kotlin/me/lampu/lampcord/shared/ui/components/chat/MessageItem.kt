@@ -53,6 +53,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -110,6 +111,8 @@ import me.lampu.lampcord.shared.ui.components.UserTagView
 import me.lampu.lampcord.shared.ui.components.UsernameView
 import me.lampu.lampcord.shared.ui.components.messagebody.MessageBody
 import me.lampu.lampcord.shared.ui.components.messagebody.ReactionsView
+import me.lampu.lampcord.shared.ui.components.messagebody.ComponentInteractionHandler
+import me.lampu.lampcord.shared.ui.components.messagebody.LocalComponentInteraction
 import me.lampu.lampcord.shared.ui.icons.Icons
 import me.lampu.lampcord.shared.ui.kit.UserAvatar
 import me.lampu.lampcord.shared.utils.*
@@ -150,6 +153,8 @@ fun MessageItem(
     }
 
     var isHovered by remember { mutableStateOf(false) }
+    var isActionsHovered by remember { mutableStateOf(false) }
+    var hoverExitRequested by remember { mutableStateOf(false) }
     var isPressed by remember { mutableStateOf(false) }
     var showReactionPicker by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -419,8 +424,14 @@ fun MessageItem(
                             while (true) {
                                 val event = awaitPointerEvent()
                                 when (event.type) {
-                                    PointerEventType.Enter -> isHovered = true
-                                    PointerEventType.Exit -> isHovered = false
+                                    PointerEventType.Enter -> {
+                                        messageStore.hoveredMessageId = message.id
+                                        isHovered = true
+                                        hoverExitRequested = false
+                                    }
+                                    PointerEventType.Exit -> {
+                                        hoverExitRequested = true
+                                    }
                                 }
                             }
                         }
@@ -468,7 +479,8 @@ fun MessageItem(
         val messageBackground by animateColorAsState(
             targetValue = when {
                 isHighlighted -> MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                isMentioned -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)
+                isMentioned && (isHovered || showReactionPicker) -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
+                isMentioned -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f)
                 message.isDeleted -> MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
                 isHovered || showReactionPicker -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.12f)
                 message.sendError != null -> MaterialTheme.colorScheme.error.copy(alpha = 0.1f)
@@ -486,7 +498,7 @@ fun MessageItem(
                 .alpha(messageAlpha)
         ) {
             if (isMentioned || message.isDeleted) {
-                val barColor = if (message.isDeleted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                val barColor = if (message.isDeleted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary
                 Spacer(
                     modifier = Modifier
                         .matchParentSize()
@@ -768,7 +780,21 @@ fun MessageItem(
                         }
                     }
 
-                    MessageBody(message)
+                    val commandStore = koinInject<me.lampu.lampcord.shared.state.CommandStore>()
+    CompositionLocalProvider(
+        LocalComponentInteraction provides ComponentInteractionHandler { customId, componentType, values ->
+            if (!message.isPending) {
+                commandStore.sendComponentInteraction(
+                    message = message,
+                    customId = customId,
+                    componentType = componentType,
+                    values = values
+                )
+            }
+        }
+    ) {
+        MessageBody(message)
+    }
 
                     message.message_snapshots?.firstOrNull()?.let {
                         ForwardedMessage(message)
@@ -946,7 +972,21 @@ fun MessageItem(
                                     }
                                 }
 
-                                MessageBody(message)
+                                val commandStore = koinInject<me.lampu.lampcord.shared.state.CommandStore>()
+    CompositionLocalProvider(
+        LocalComponentInteraction provides ComponentInteractionHandler { customId, componentType, values ->
+            if (!message.isPending) {
+                commandStore.sendComponentInteraction(
+                    message = message,
+                    customId = customId,
+                    componentType = componentType,
+                    values = values
+                )
+            }
+        }
+    ) {
+        MessageBody(message)
+    }
 
                                 message.message_snapshots?.firstOrNull()?.let {
                                     ForwardedMessage(message)
@@ -989,7 +1029,7 @@ fun MessageItem(
 
                             val bubbleColor = when {
                                 isHighlighted -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                                isMentioned -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+                                isMentioned -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
                                 message.isDeleted -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
                                 message.sendError != null -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)
                                 isHovered || showReactionPicker -> MaterialTheme.colorScheme.surfaceContainerHighest
@@ -1043,7 +1083,29 @@ fun MessageItem(
 
         val isMe = message.author?.id == currentUser?.id
         val isMobile = getPlatformName() == "android" || getPlatformName() == "ios"
-        val showActions = !isMobile && (isHovered || showReactionPicker || showMessageContextMenu)
+        LaunchedEffect(hoverExitRequested, isActionsHovered, showReactionPicker, showMessageContextMenu) {
+            if (hoverExitRequested && !isActionsHovered && !showReactionPicker && !showMessageContextMenu) {
+                kotlinx.coroutines.delay(150)
+                if (hoverExitRequested && !isActionsHovered && !showReactionPicker && !showMessageContextMenu) {
+                    isHovered = false
+                    hoverExitRequested = false
+                    if (messageStore.hoveredMessageId == message.id) {
+                        messageStore.hoveredMessageId = null
+                    }
+                }
+            }
+        }
+        LaunchedEffect(messageStore.hoveredMessageId) {
+            if (messageStore.hoveredMessageId != message.id && !showReactionPicker && !showMessageContextMenu && !isActionsHovered) {
+                isHovered = false
+                hoverExitRequested = false
+            }
+        }
+        val showActions = !isMobile && (isHovered || isActionsHovered || showReactionPicker || showMessageContextMenu)
+        if (!showActions) {
+            isActionsHovered = false
+            if (!showReactionPicker && !showMessageContextMenu) hoverExitRequested = false
+        }
         if (showActions) {
             val actions = buildList {
                 if (canAddReaction) {
@@ -1058,26 +1120,33 @@ fun MessageItem(
                 add(Triple<@Composable () -> ImageVector, String, () -> Unit>({ Icons.Filled.MoreHoriz() }, "More") { showMessageContextMenu = true })
             }
 
+            val actionOffsetY = with(androidx.compose.ui.platform.LocalDensity.current) { (-16).dp.roundToPx() }
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(end = 16.dp)
                     .zIndex(2f)
-                    .graphicsLayer {
-                        clip = false
-                        translationY = -16.dp.toPx()
-                    }
-                    .layout { measurable, constraints ->
-                        val placeable = measurable.measure(constraints)
-                        layout(placeable.width, 0) {
-                            placeable.placeRelative(0, 0)
-                        }
-                    }
             ) {
-                ButtonGroup(
+                androidx.compose.ui.window.Popup(
+                    alignment = Alignment.TopEnd,
+                    offset = androidx.compose.ui.unit.IntOffset(0, actionOffsetY),
+                    properties = androidx.compose.ui.window.PopupProperties(clippingEnabled = false)
+                ) {
+                    ButtonGroup(
                     modifier = Modifier
                         .height(32.dp)
-                        .handCursor(),
+                        .handCursor()
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    when (event.type) {
+                                        androidx.compose.ui.input.pointer.PointerEventType.Enter -> isActionsHovered = true
+                                        androidx.compose.ui.input.pointer.PointerEventType.Exit -> isActionsHovered = false
+                                    }
+                                }
+                            }
+                        },
                     overflowIndicator = { menuState -> ButtonGroupDefaults.OverflowIndicator(menuState) },
                     horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
                 ) {
@@ -1129,6 +1198,7 @@ fun MessageItem(
                             }
                         )
                     }
+                }
                 }
             }
         }

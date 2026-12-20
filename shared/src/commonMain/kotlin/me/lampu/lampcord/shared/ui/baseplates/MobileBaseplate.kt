@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -69,6 +70,8 @@ import me.lampu.lampcord.shared.ui.components.GlobalSnackbarHost
 import me.lampu.lampcord.shared.ui.components.chat.ChannelSettingsScreen
 import me.lampu.lampcord.shared.ui.components.chat.PinnedMessagesScreen
 import me.lampu.lampcord.shared.ui.components.chat.SearchScreen
+import me.lampu.lampcord.shared.ui.components.guilds.AddServerPage
+import me.lampu.lampcord.shared.ui.components.guilds.FloatingGuildBar
 import me.lampu.lampcord.shared.ui.components.guilds.ServerBottomSheet
 import me.lampu.lampcord.shared.ui.components.guilds.ServerSettings
 import me.lampu.lampcord.shared.ui.components.members.MemberHeader
@@ -118,6 +121,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextAlign
+import me.lampu.lampcord.shared.utils.performIfEnabled
 
 private data class BottomNavItem(val key: String, val screen: Screen)
 
@@ -200,6 +204,7 @@ private fun MobileBaseplateContentRoot(
     val presenceStore: PresenceStore = koinInject()
     val settingsStore: SettingsStore = koinInject()
     val sessionManager: SessionManager = koinInject()
+    val gatewayManager: me.lampu.lampcord.shared.gateway.GatewayManager = koinInject()
     val guildStore: GuildStore = koinInject()
     val readStateStore: ReadStateStore = koinInject()
     val allUsers by userStore.users.collectAsState()
@@ -211,6 +216,7 @@ private fun MobileBaseplateContentRoot(
     var suppressYouNavClick by remember { mutableStateOf(false) }
     var showCustomStatusDialog by remember { mutableStateOf(false) }
     var showAddAccountDialog by remember { mutableStateOf(false) }
+    var showFloatingAddServer by remember { mutableStateOf(false) }
 
     val initialStartRoute = remember {
         if (navigationStore.isFriendsSelected) Screen.Friends else Screen.Chat
@@ -321,13 +327,18 @@ private fun MobileBaseplateContentRoot(
     LaunchedEffect(navigationStore.requestGlobalSearch) {
         if (navigationStore.requestGlobalSearch) {
             navigationStore.requestGlobalSearch = false
+            panelState.close()
             navigator.navigate(Screen.GlobalSearch)
         }
     }
     LaunchedEffect(navigationStore.isSearchVisible) {
-        if (navigationStore.isSearchVisible) navigator.navigate(Screen.Search)
-        else if (navigationState.topLevelRoute == Screen.Search) navigator.goBack()
+        if (navigationStore.isSearchVisible) {
+            panelState.close()
+            navigator.navigate(Screen.Search)
+        } else if (navigationState.topLevelRoute == Screen.Search) navigator.goBack()
     }
+
+    // Keep GlobalSearch as a tab route (no panel-state side effects).
     LaunchedEffect(navigationStore.isPinsVisible) {
         if (navigationStore.isPinsVisible) navigator.navigate(Screen.Pins)
         else if (navigationState.topLevelRoute == Screen.Pins) navigator.goBack()
@@ -642,6 +653,7 @@ private fun MobileBaseplateContentRoot(
                         onNavigateToUpdates = { navigator.navigate(Screen.UpdatesSettings) },
                         onNavigateToTheming = { navigator.navigate(Screen.Theming) },
                         onNavigateToNavigation = { navigator.navigate(Screen.NavigationSettings) },
+                        onNavigateToGuildList = { navigator.navigate(Screen.GuildListSettings) },
                         onDismiss = ::closeSettings
                     )
                 }
@@ -658,6 +670,7 @@ private fun MobileBaseplateContentRoot(
                 AppearanceSettings(
                     onNavigateToTheming = { navigator.navigate(Screen.Theming) },
                     onNavigateToNavigation = { navigator.navigate(Screen.NavigationSettings) },
+                    onNavigateToGuildList = { navigator.navigate(Screen.GuildListSettings) },
                     onBack = { navigator.goBack() }
                 )
             }
@@ -698,6 +711,9 @@ private fun MobileBaseplateContentRoot(
             }
             entry<Screen.NavigationSettings> {
                 NavigationSettings(onBack = { navigator.goBack() })
+            }
+            entry<Screen.GuildListSettings> {
+                GuildListSettings(onBack = { navigator.goBack() })
             }
             entry<Screen.AdvancedSettings> {
                 AdvancedSettings(onBack = { navigator.goBack() })
@@ -846,388 +862,566 @@ private fun MobileBaseplateContentRoot(
                     val dmMentionCount = remember(privateChannels, readStates) {
                         privateChannels.sumOf { readStates[it.id]?.mention_count ?: 0 }
                     }
-                    Box(Modifier.fillMaxSize()) {
-                        Sidebar()
-                        if (settingsStore.useYouBar) ChannelListYouBar(
-                            currentUser = currentUser,
-                            currentRoute = currentRoute,
-                            presenceStore = presenceStore,
-                            settingsStore = settingsStore,
-                            navigationStore = navigationStore,
-                            navigator = navigator,
-                            haptic = haptic,
-                            panelState = panelState,
-                            dmMentionCount = dmMentionCount,
-                            onLongPressProfile = { showUserStatusSheet = true }
-                        )
+                    // The Metrolist-style top bar lives inside the channel list
+                    // panel so it slides away with it; it replaces the in-list
+                    // DM/server header, which hides itself when enabled.
+                    val topBarEnabled = settingsStore.mobileTopBar
+                    val topBarGuilds by guildStore.guilds.collectAsState()
+                    val topBarTitle = navigationStore.selectedGuild?.let { selected ->
+                        topBarGuilds.find { it.id == selected.id }?.name ?: selected.name
+                    } ?: if (
+                        navigationStore.isFavoritesSelected &&
+                        me.lampu.lampcord.shared.settings.Settings.shared.favoritesServerEnabled
+                    ) {
+                        "Favorites"
+                    } else {
+                        "Direct Messages"
+                    }
+                    val topBarScrollBehavior = if (topBarEnabled) {
+                        TopAppBarDefaults.enterAlwaysScrollBehavior()
+                    } else {
+                        null
+                    }
+                    Column(Modifier.fillMaxSize()) {
+                        if (topBarEnabled && topBarScrollBehavior != null) {
+                            MobileTopBar(
+                                title = topBarTitle,
+                                isGuildHeader = navigationStore.selectedGuild != null,
+                                currentUser = currentUser,
+                                onHeaderClick = {
+                                    if (navigationStore.selectedGuild != null) {
+                                        navigationStore.isServerMenuVisible = true
+                                    }
+                                },
+                                showNotifications = !settingsStore.showNavMentions,
+                                onOpenNotifications = { navigator.navigate(Screen.Mentions) },
+                                onOpenProfile = { navigator.navigate(Screen.You) },
+                                onLongPressProfile = { showUserStatusSheet = true },
+                                scrollBehavior = topBarScrollBehavior
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .then(
+                                    if (topBarScrollBehavior != null) {
+                                        Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .then(
+                                    if (topBarEnabled) Modifier.consumeWindowInsets(WindowInsets.statusBars)
+                                    else Modifier
+                                )
+                        ) {
+                            Box(Modifier.fillMaxSize()) {
+                                Sidebar()
+                                if (settingsStore.useYouBar) ChannelListYouBar(
+                                    currentUser = currentUser,
+                                    currentRoute = currentRoute,
+                                    presenceStore = presenceStore,
+                                    settingsStore = settingsStore,
+                                    navigationStore = navigationStore,
+                                    navigator = navigator,
+                                    haptic = haptic,
+                                    panelState = panelState,
+                                    dmMentionCount = dmMentionCount,
+                                    onLongPressProfile = { showUserStatusSheet = true }
+                                )
+                            }
+                        }
                     }
                 }
             },
             endPanel = {
-                if (isChat) {
-                    MemberList(
-                        overlapping = true,
-                        onBack = { panelState.close() }
+                    if (isChat) {
+                        MemberList(
+                            overlapping = true,
+                            onBack = { panelState.close() }
+                        )
+                    }
+                },
+                centerPanel = {
+                    Box(Modifier.fillMaxSize()) {
+                        val currentEntry = entries.lastOrNull()
+                        if (currentEntry != null) {
+                            val previousEntryState = remember { mutableStateOf(currentEntry) }
+                            val lastEntryState = remember { mutableStateOf(currentEntry) }
+                            val stackSizeState = remember { mutableIntStateOf(entries.size) }
+                            val isPopState = remember { mutableStateOf(false) }
+                            if (currentEntry.contentKey != lastEntryState.value.contentKey) {
+                                previousEntryState.value = lastEntryState.value
+                                isPopState.value = entries.size < stackSizeState.value
+                                lastEntryState.value = currentEntry
+                                stackSizeState.value = entries.size
+                            }
+                            val routeKey = currentEntry.contentKey.toString()
+                            val prevKey = previousEntryState.value.contentKey.toString()
+                            val disableMotion = me.lampu.lampcord.shared.settings.Settings.shared.reduceMotion ||
+                                routeKey.contains("You") || prevKey.contains("You")
+
+                            me.lampu.lampcord.shared.ui.navigation.PredictiveNavigationContent(
+                                targetState = currentEntry,
+                                previousState = previousEntryState.value,
+                                backEnabled = navigator.canGoBack,
+                                onBack = { navigator.goBack() },
+                                modifier = Modifier.fillMaxSize(),
+                                isPop = isPopState.value,
+                                motionEnabled = !disableMotion,
+                            ) { entry ->
+                                entry.Content()
+                            }
+                        }
+
+                        if (panelState.currentValue != DiscordPanelValue.Center) {
+                            Box(
+                                modifier = Modifier
+                                    .zIndex(1f)
+                                    .fillMaxSize()
+                                    .clickableCursor(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = { panelState.close() },
+                                    )
+                            )
+                        }
+                    }
+                }
+            )
+
+
+            val navItems = remember(
+                settingsStore.navTabsOrderJson,
+
+                settingsStore.showNavHome,
+                settingsStore.showNavDm,
+                settingsStore.showNavSearch,
+                settingsStore.showNavMentions,
+                settingsStore.showNavSettings,
+                settingsStore.mobileTopBar
+            ) {
+                val defaultOrder = listOf("home", "dm", "search", "mentions", "you")
+                val order = runCatching {
+                    settingsStore.navTabsOrderJson.removeSurrounding("[", "]").split(",").map { it.trim().removeSurrounding("\"") }
+                }.getOrDefault(defaultOrder)
+
+                val normalizedOrder = order
+                    .map { if (it == "settings") "you" else it }
+                    .filter { it != "friends" }
+                    .let { list -> defaultOrder.filter { it in list } + defaultOrder.filter { it !in list } }
+
+                val items = normalizedOrder.mapNotNull { key ->
+                    when (key) {
+                        "home" -> if (settingsStore.showNavHome) BottomNavItem("home", Screen.Chat) else null
+                        "dm" -> if (settingsStore.showNavDm) BottomNavItem("dm", Screen.Chat) else null
+                        "search" -> if (settingsStore.showNavSearch) BottomNavItem("search", Screen.GlobalSearch) else null
+                        "mentions" -> if (settingsStore.showNavMentions) BottomNavItem("mentions", Screen.Mentions) else null
+                        // The top bar's profile action replaces the You tab.
+                        "you" -> if (settingsStore.showNavSettings && !settingsStore.mobileTopBar) {
+                            BottomNavItem("you", Screen.You)
+                        } else null
+                        else -> null
+                    }
+                }.let { list ->
+                    // DMs should always appear before Home when both are enabled.
+                    val dmIndex = list.indexOfFirst { it.key == "dm" }
+                    val homeIndex = list.indexOfFirst { it.key == "home" }
+                    if (dmIndex != -1 && homeIndex != -1 && dmIndex > homeIndex) {
+                        val mutable = list.toMutableList()
+                        val dmItem = mutable.removeAt(dmIndex)
+                        mutable.add(mutable.indexOfFirst { it.key == "home" }, dmItem)
+                        mutable
+                    } else list
+                }
+
+                if (items.isEmpty()) listOf(BottomNavItem("easter", Screen.EasterEgg)) else items
+            }
+
+            if (isTabRoute && navBarVisibleAmount > 0.001f) {
+                val showDmTab = settingsStore.showNavDm
+                val navItemSelected: (BottomNavItem) -> Boolean = { item ->
+                    when (item.key) {
+                        "home" -> currentRoute == Screen.Chat && if (showDmTab) {
+                            navigationStore.selectedGuild != null || navigationStore.isFavoritesSelected
+                        } else true
+                        "dm" -> currentRoute == Screen.Chat && !navigationStore.isFavoritesSelected && navigationStore.selectedGuild == null
+                        "search" -> currentRoute == Screen.GlobalSearch
+                        "mentions" -> currentRoute == Screen.Mentions
+                        "you" -> currentRoute == Screen.You
+                        else -> false
+                    }
+                }
+                val onNavItemClick: (BottomNavItem) -> Unit = { item ->
+                    when (item.key) {
+                        "home" -> {
+                            if (showDmTab) {
+                                val lastGuild = navigationStore.lastSelectedGuild
+                                if (lastGuild != null) {
+                                    navigationStore.selectGuild(lastGuild) { gatewayManager.sendSubscription(it) }
+                                } else {
+                                    navigationStore.selectHome()
+                                }
+                            } else {
+                                navigationStore.selectHome()
+                            }
+                            navigator.navigate(Screen.Chat)
+                        }
+                        "dm" -> {
+                            navigationStore.selectHome()
+                            navigator.navigate(Screen.Chat)
+                        }
+                        "search" -> navigator.navigate(Screen.GlobalSearch)
+                        "mentions" -> navigator.navigate(Screen.Mentions)
+                        "you" -> {
+                            if (suppressYouNavClick) suppressYouNavClick = false
+                            else navigator.navigate(Screen.You)
+                        }
+                    }
+                }
+                val navIcon: @Composable (BottomNavItem, Boolean) -> Unit = { item, selected ->
+                    if (item.key == "you") {
+                        val me = currentUser
+                        if (me != null) {
+                            AvatarWithDecoration(
+                                avatarUrl = CdnUrls.getUserAvatarUrl(me.id, me.avatar, 64),
+                                decorationData = if (Settings.shared.showAvatarDecorations) me.avatar_decoration_data else null,
+                                size = 24.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.AccountCircle(),
+                                contentDescription = item.key,
+                                tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    } else {
+                        val showAsServersTab = item.key == "home" && settingsStore.showNavDm
+                        me.lampu.lampcord.shared.ui.icons.PackIcon(
+                            assetName = when (item.key) {
+                                "home" -> if (showAsServersTab) "DomainIcon" else "HomeIcon"
+                                "dm" -> "ChatIcon"
+                                "search" -> "MagnifyingGlassIcon"
+                                "mentions" -> "BellIcon"
+                                else -> "UserIcon"
+                            },
+                            fallback = when (item.key) {
+                                "home" -> if (showAsServersTab) {
+                                    if (selected) Icons.Filled.Domain() else Icons.Rounded.Domain()
+                                } else if (selected) {
+                                    Icons.Filled.Home()
+                                } else {
+                                    Icons.Rounded.Home()
+                                }
+                                "dm" -> if (selected) Icons.Filled.ChatBubble() else Icons.Rounded.ChatBubble()
+                                "search" -> Icons.Filled.Search()
+                                "mentions" -> if (selected) Icons.Filled.Notifications() else Icons.Rounded.Notifications()
+                                else -> Icons.Rounded.AccountCircle()
+                            },
+                            contentDescription = item.key,
+                            tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+
+                if (settingsStore.useYouBar) {
+                    // The You bar replaces the navigation bar inside the sidebar;
+                    // the horizontal guild bar still floats above it.
+                    if (settingsStore.horizontalGuildBar) {
+                        val youBarBottomOffset = maxOf(16.dp, bottomInset) + 56.dp + 8.dp
+                        FloatingGuildBar(
+                            onAddServer = { showFloatingAddServer = true },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = youBarBottomOffset)
+                                .graphicsLayer {
+                                    translationY = (1f - navBarVisibleAmount) * 120.dp.toPx()
+                                    alpha = navBarVisibleAmount
+                                }
+                        )
+                    }
+                } else {
+                    // The navigation bar and the optional horizontal guild bar
+                    // stacked above it slide down and fade out together.
+                    val showHorizontalGuildBar = settingsStore.horizontalGuildBar
+                    val navColumnHeight = if (settingsStore.floatingNavBar) 80.dp + bottomInset else navBarHeight
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                translationY = (1f - navBarVisibleAmount) *
+                                    (navColumnHeight + if (showHorizontalGuildBar) 72.dp else 0.dp).toPx()
+                                alpha = navBarVisibleAmount
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        if (showHorizontalGuildBar) {
+                            FloatingGuildBar(
+                                onAddServer = { showFloatingAddServer = true },
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                        }
+
+                        if (settingsStore.floatingNavBar) {
+                            me.lampu.lampcord.shared.ui.components.FloatingNavigation(
+                                items = navItems.map { item ->
+                                    me.lampu.lampcord.shared.ui.components.FloatingNavItem(
+                                        key = item.key,
+                                        label = when (item.key) {
+                                            "home" -> if (settingsStore.showNavDm) "Servers" else "Home"
+                                            "dm" -> "Messages"
+                                            "search" -> "Search"
+                                            "mentions" -> "Mentions"
+                                            "you" -> "You"
+                                            else -> item.key.replaceFirstChar { it.uppercase() }
+                                        },
+                                        icon = { selected -> navIcon(item, selected) },
+                                        modifier = if (item.key == "you") {
+                                            Modifier.pointerInput(Unit) {
+                                                awaitEachGesture {
+                                                    awaitFirstDown(requireUnconsumed = false)
+                                                    suppressYouNavClick = false
+                                                    val releasedInTime = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                                        do { val event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed })
+                                                        true
+                                                    }
+                                                    if (releasedInTime == null) {
+                                                        showUserStatusSheet = true
+                                                        suppressYouNavClick = true
+                                                        do { val event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed })
+                                                    }
+                                                }
+                                            }
+                                        } else Modifier
+                                    )
+                                },
+                                selectedKey = navItems.firstOrNull { navItemSelected(it) }?.key,
+                                onSelect = { key -> navItems.firstOrNull { it.key == key }?.let(onNavItemClick) },
+                                navigationVisible = navBarVisibleAmount > 0.001f,
+                                showLabels = !settingsStore.slimNavBar,
+                                separateKey = "search",
+                                modifier = Modifier
+                            )
+                        } else if (settingsStore.slimNavBar) {
+                            NavigationBar(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(56.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+                                containerColor = MaterialTheme.colorScheme.background,
+                                tonalElevation = 0.dp,
+                                windowInsets = WindowInsets.navigationBars
+                            ) {
+                                navItems.forEach { item ->
+                                    val selected = navItemSelected(item)
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { onNavItemClick(item) },
+                                        icon = { navIcon(item, selected) },
+                                        label = null,
+                                        alwaysShowLabel = false
+                                    )
+                                }
+                            }
+                        } else {
+                            NavigationBar(
+                                modifier = Modifier
+                                    .fillMaxWidth(),
+                                containerColor = MaterialTheme.colorScheme.background,
+                                tonalElevation = 0.dp,
+                                windowInsets = WindowInsets.navigationBars
+                            ) {
+                                navItems.forEach { item ->
+                                    val selected = navItemSelected(item)
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        modifier = if (item.key == "you") {
+                                            Modifier.pointerInput(Unit) {
+                                                awaitEachGesture {
+                                                    awaitFirstDown(requireUnconsumed = false)
+                                                    suppressYouNavClick = false
+                                                    val releasedInTime = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                                        do {
+                                                            val event = awaitPointerEvent(PointerEventPass.Final)
+                                                        } while (event.changes.any { it.pressed })
+                                                        true
+                                                    }
+                                                    if (releasedInTime == null) {
+                                                        showUserStatusSheet = true
+                                                        suppressYouNavClick = true
+                                                        do {
+                                                            val event = awaitPointerEvent(PointerEventPass.Final)
+                                                        } while (event.changes.any { it.pressed })
+                                                    }
+                                                }
+                                            }
+                                        } else Modifier,
+                                        onClick = { onNavItemClick(item) },
+                                        icon = { navIcon(item, selected) },
+                                        label = {
+                                            Text(
+                                                when (item.key) {
+                                                    "home" -> if (settingsStore.showNavDm) "Servers" else "Home"
+                                                    "dm" -> "Messages"
+                                                    "search" -> "Search"
+                                                    "mentions" -> "Mentions"
+                                                    "you" -> "You"
+                                                    else -> item.key.replaceFirstChar { it.uppercase() }
+                                                }
+                                            )
+                                        },
+                                        alwaysShowLabel = true
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (showFloatingAddServer) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(2f)
+                ) {
+                    AddServerPage(
+                        onBack = { showFloatingAddServer = false },
+                        onJoined = { joined ->
+                            guildStore.joinCompleted(joined)
+                            haptic.performIfEnabled(HapticFeedbackType.LongPress)
+                            showFloatingAddServer = false
+                        }
                     )
                 }
-            },
-            centerPanel = {
-                Box(Modifier.fillMaxSize()) {
-                    val currentEntry = entries.lastOrNull()
-                    if (currentEntry != null) {
-                        AnimatedContent(
-                            targetState = currentEntry,
-                            transitionSpec = {
-                                if (me.lampu.lampcord.shared.settings.Settings.shared.reduceMotion) {
-                                    EnterTransition.None togetherWith ExitTransition.None
-                                } else {
-                                    val targetKey = targetState.contentKey.toString()
-                                    val initialKey = initialState.contentKey.toString()
-                                    if (targetKey.contains("You") || initialKey.contains("You")) {
-                                        // The You page animates itself (bottom spring);
-                                        // give the route no transition at all.
-                                        EnterTransition.None togetherWith ExitTransition.None
-                                    } else {
-                                        fadeIn(quickEffectsSpec) togetherWith fadeOut(quickEffectsSpec)
-                                    }
-                                }
-                            },
-                            contentKey = { it.contentKey },
-                            label = "MainContentTransition"
-                        ) { entry ->
-                            entry.Content()
+            }
+
+
+            // One always-enabled root handler owns every back decision. Screens that
+            // have their own transient back state register an interceptor so that
+            // back is never routed to a stale handler during a screen transition.
+            PlatformRootBackHandler(
+                enabled = true,
+                onBack = {
+                    when {
+                        navigationStore.backInterceptor.handleBack() -> true
+
+                        navigationStore.isQuickSwitcherVisible -> {
+                            navigationStore.isQuickSwitcherVisible = false
+                            true
                         }
-                    }
-
-                    if (panelState.currentValue != DiscordPanelValue.Center) {
-                        Box(
-                            modifier = Modifier
-                                .zIndex(1f)
-                                .fillMaxSize()
-                                .clickableCursor(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = { panelState.close() },
-                                )
-                        )
-                    }
-                }
-            }
-        )
-
-
-        val navItems = remember(
-            settingsStore.navTabsOrderJson,
-
-            settingsStore.showNavHome,
-            settingsStore.showNavDm,
-            settingsStore.showNavSearch,
-            settingsStore.showNavMentions,
-            settingsStore.showNavSettings
-        ) {
-            val defaultOrder = listOf("home", "dm", "search", "mentions", "you")
-            val order = runCatching {
-                settingsStore.navTabsOrderJson.removeSurrounding("[", "]").split(",").map { it.trim().removeSurrounding("\"") }
-            }.getOrDefault(defaultOrder)
-
-            val normalizedOrder = order
-                .map { if (it == "settings") "you" else it }
-                .filter { it != "friends" }
-                .let { list -> defaultOrder.filter { it in list } + defaultOrder.filter { it !in list } }
-
-            val items = normalizedOrder.mapNotNull { key ->
-                when (key) {
-                    "home" -> if (settingsStore.showNavHome) BottomNavItem("home", Screen.Chat) else null
-                    "dm" -> if (settingsStore.showNavDm) BottomNavItem("dm", Screen.Chat) else null
-                    "search" -> if (settingsStore.showNavSearch) BottomNavItem("search", Screen.GlobalSearch) else null
-                    "mentions" -> if (settingsStore.showNavMentions) BottomNavItem("mentions", Screen.Mentions) else null
-                    "you" -> if (settingsStore.showNavSettings) BottomNavItem("you", Screen.You) else null
-                    else -> null
-                }
-            }
-
-            if (items.isEmpty()) listOf(BottomNavItem("easter", Screen.EasterEgg)) else items
-        }
-
-        if (isTabRoute && navBarVisibleAmount > 0.001f && !settingsStore.useYouBar) {
-            val navItemSelected: (BottomNavItem) -> Boolean = { item ->
-                when (item.key) {
-                    "home" -> currentRoute == Screen.Chat
-                    "dm" -> false
-                    "search" -> currentRoute == Screen.GlobalSearch
-                    "mentions" -> currentRoute == Screen.Mentions
-                    "you" -> currentRoute == Screen.You
-                    else -> false
-                }
-            }
-            val onNavItemClick: (BottomNavItem) -> Unit = { item ->
-                when (item.key) {
-                    "home", "dm" -> {
-                        navigationStore.selectHome()
-                        navigator.navigate(Screen.Chat)
-                    }
-                    "search" -> navigator.navigate(Screen.GlobalSearch)
-                    "mentions" -> navigator.navigate(Screen.Mentions)
-                    "you" -> {
-                        if (suppressYouNavClick) suppressYouNavClick = false
-                        else navigator.navigate(Screen.You)
-                    }
-                }
-            }
-            val navIcon: @Composable (BottomNavItem, Boolean) -> Unit = { item, selected ->
-                me.lampu.lampcord.shared.ui.icons.PackIcon(
-                    assetName = when (item.key) {
-                        "home" -> "HomeIcon"
-                        "dm" -> "ChatIcon"
-                        "search" -> "MagnifyingGlassIcon"
-                        "mentions" -> "BellIcon"
-                        else -> "UserIcon"
-                    },
-                    fallback = when (item.key) {
-                        "home" -> if (selected) Icons.Filled.Home() else Icons.Rounded.Home()
-                        "dm" -> if (selected) Icons.Filled.ChatBubble() else Icons.Rounded.ChatBubble()
-                        "search" -> Icons.Filled.Search()
-                        "mentions" -> Icons.Rounded.Notifications()
-                        else -> Icons.Rounded.AccountCircle()
-                    },
-                    contentDescription = item.key,
-                    tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-
-            if (settingsStore.floatingNavBar) {
-                me.lampu.lampcord.shared.ui.components.FloatingNavigation(
-                    items = navItems.map { item ->
-                        me.lampu.lampcord.shared.ui.components.FloatingNavItem(
-                            key = item.key,
-                            label = item.key.replaceFirstChar { it.uppercase() },
-                            icon = { selected -> navIcon(item, selected) },
-                            modifier = if (item.key == "you") {
-                                Modifier.pointerInput(Unit) {
-                                    awaitEachGesture {
-                                        awaitFirstDown(requireUnconsumed = false)
-                                        suppressYouNavClick = false
-                                        val releasedInTime = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                                            do { val event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed })
-                                            true
-                                        }
-                                        if (releasedInTime == null) {
-                                            showUserStatusSheet = true
-                                            suppressYouNavClick = true
-                                            do { val event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed })
-                                        }
-                                    }
-                                }
-                            } else Modifier
-                        )
-                    },
-                    selectedKey = navItems.firstOrNull { navItemSelected(it) }?.key,
-                    onSelect = { key -> navItems.firstOrNull { it.key == key }?.let(onNavItemClick) },
-                    navigationVisible = navBarVisibleAmount > 0.001f,
-                    showLabels = !settingsStore.slimNavBar,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .graphicsLayer {
-                            translationY = (1f - navBarVisibleAmount) * 120.dp.toPx()
-                            alpha = navBarVisibleAmount
+                        navigationStore.forwardingMessage != null -> {
+                            navigationStore.forwardingMessage = null
+                            true
                         }
-                )
-            } else if (settingsStore.slimNavBar) {
-                NavigationBar(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(56.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
-                        .graphicsLayer {
-                            translationY = (1f - navBarVisibleAmount) * navBarHeight.toPx()
-                            alpha = navBarVisibleAmount
-                        },
-                    containerColor = MaterialTheme.colorScheme.background,
-                    tonalElevation = 0.dp,
-                    windowInsets = WindowInsets.navigationBars
-                ) {
-                    navItems.forEach { item ->
-                        val selected = navItemSelected(item)
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { onNavItemClick(item) },
-                            icon = { navIcon(item, selected) },
-                            label = null,
-                            alwaysShowLabel = false
-                        )
+                        navigationStore.isMediaPickerVisible -> {
+                            navigationStore.isMediaPickerVisible = false
+                            true
+                        }
+                        navigationStore.isAttachmentViewerVisible -> {
+                            navigationStore.closeAttachmentViewer()
+                            true
+                        }
+                        navigationStore.isMemberListModalVisible -> {
+                            navigationStore.isMemberListModalVisible = false
+                            true
+                        }
+                        navigationStore.isEmojiPickerVisible -> {
+                            navigationStore.isEmojiPickerVisible = false
+                            true
+                        }
+                        navigationStore.pendingInvite != null -> {
+                            navigationStore.pendingInvite = null
+                            true
+                        }
+                        navigationStore.selectedGuildOnboarding != null -> {
+                            navigationStore.selectedGuildOnboarding = null
+                            true
+                        }
+                        profileStore.isProfileLoading || profileStore.selectedProfile != null -> {
+                            profileStore.selectedProfile = null
+                            profileStore.isProfileExpanded = false
+                            profileStore.isProfileLoading = false
+                            true
+                        }
+                        showUserStatusSheet -> {
+                            showUserStatusSheet = false
+                            true
+                        }
+                        showCustomStatusDialog -> {
+                            showCustomStatusDialog = false
+                            true
+                        }
+                        showAddAccountDialog -> {
+                            showAddAccountDialog = false
+                            true
+                        }
+                        navigationStore.isNotificationsSettingsVisible -> {
+                            navigationStore.isNotificationsSettingsVisible = false
+                            true
+                        }
+                        navigationStore.isThreadPanelVisible -> {
+                            navigationStore.isThreadPanelVisible = false
+                            true
+                        }
+                        navigationStore.selectedThread != null -> {
+                            navigationStore.selectedThread = null
+                            true
+                        }
+                        navigationStore.isChannelsAndRolesVisible -> {
+                            navigationStore.isChannelsAndRolesVisible = false
+                            true
+                        }
+                        navigationStore.channelSettingsChannel != null -> {
+                            navigationStore.closeChannelSettings()
+                            true
+                        }
+                        navigationStore.isPinsVisible -> {
+                            navigationStore.isPinsVisible = false
+                            true
+                        }
+                        navigationStore.isServerSettingsVisible -> {
+                            navigationStore.isServerSettingsVisible = false
+                            true
+                        }
+                        navigationStore.isServerMenuVisible -> {
+                            navigationStore.isServerMenuVisible = false
+                            true
+                        }
+                        navigationStore.isAddFriendVisible -> {
+                            navigationStore.isAddFriendVisible = false
+                            true
+                        }
+                        navigationStore.isSearchVisible -> {
+                            navigationStore.isSearchVisible = false
+                            true
+                        }
+                        navigationStore.isSettingsVisible -> {
+                            closeSettings()
+                            true
+                        }
+                        panelState.currentValue == DiscordPanelValue.End -> {
+                            panelState.close()
+                            true
+                        }
+                        navigator.canGoBack -> {
+                            navigator.goBack()
+                            true
+                        }
+                        isChat && panelState.currentValue == DiscordPanelValue.Center -> {
+                            panelState.openStart()
+                            true
+                        }
+                        else -> false
                     }
-                }
-            } else {
-                NavigationBar(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            translationY = (1f - navBarVisibleAmount) * navBarHeight.toPx()
-                            alpha = navBarVisibleAmount
-                        },
-                    containerColor = MaterialTheme.colorScheme.background,
-                    tonalElevation = 0.dp,
-                    windowInsets = WindowInsets.navigationBars
-                ) {
-                    navItems.forEach { item ->
-                        val selected = navItemSelected(item)
-                        NavigationBarItem(
-                            selected = selected,
-                            modifier = if (item.key == "you") {
-                                Modifier.pointerInput(Unit) {
-                                    awaitEachGesture {
-                                        awaitFirstDown(requireUnconsumed = false)
-                                        suppressYouNavClick = false
-                                        val releasedInTime = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                                            do {
-                                                val event = awaitPointerEvent(PointerEventPass.Final)
-                                            } while (event.changes.any { it.pressed })
-                                            true
-                                        }
-                                        if (releasedInTime == null) {
-                                            showUserStatusSheet = true
-                                            suppressYouNavClick = true
-                                            do {
-                                                val event = awaitPointerEvent(PointerEventPass.Final)
-                                            } while (event.changes.any { it.pressed })
-                                        }
-                                    }
-                                }
-                            } else Modifier,
-                            onClick = { onNavItemClick(item) },
-                            icon = { navIcon(item, selected) },
-                            label = { Text(item.key.replaceFirstChar { it.uppercase() }) },
-                            alwaysShowLabel = true
-                        )
-                    }
-                }
-            }
-        }
-
-
-        // One always-enabled root handler owns every back decision. Screens that
-        // have their own transient back state register an interceptor so that
-        // back is never routed to a stale handler during a screen transition.
-        PlatformRootBackHandler(
-            enabled = true,
-            onBack = {
-                when {
-                    navigationStore.backInterceptor.handleBack() -> true
-
-                    navigationStore.isQuickSwitcherVisible -> {
-                        navigationStore.isQuickSwitcherVisible = false
-                        true
-                    }
-                    navigationStore.forwardingMessage != null -> {
-                        navigationStore.forwardingMessage = null
-                        true
-                    }
-                    navigationStore.isMediaPickerVisible -> {
-                        navigationStore.isMediaPickerVisible = false
-                        true
-                    }
-                    navigationStore.isAttachmentViewerVisible -> {
-                        navigationStore.closeAttachmentViewer()
-                        true
-                    }
-                    navigationStore.isMemberListModalVisible -> {
-                        navigationStore.isMemberListModalVisible = false
-                        true
-                    }
-                    navigationStore.isEmojiPickerVisible -> {
-                        navigationStore.isEmojiPickerVisible = false
-                        true
-                    }
-                    navigationStore.pendingInvite != null -> {
-                        navigationStore.pendingInvite = null
-                        true
-                    }
-                    navigationStore.selectedGuildOnboarding != null -> {
-                        navigationStore.selectedGuildOnboarding = null
-                        true
-                    }
-                    profileStore.isProfileLoading || profileStore.selectedProfile != null -> {
-                        profileStore.selectedProfile = null
-                        profileStore.isProfileExpanded = false
-                        profileStore.isProfileLoading = false
-                        true
-                    }
-                    showUserStatusSheet -> {
-                        showUserStatusSheet = false
-                        true
-                    }
-                    showCustomStatusDialog -> {
-                        showCustomStatusDialog = false
-                        true
-                    }
-                    showAddAccountDialog -> {
-                        showAddAccountDialog = false
-                        true
-                    }
-                    navigationStore.isNotificationsSettingsVisible -> {
-                        navigationStore.isNotificationsSettingsVisible = false
-                        true
-                    }
-                    navigationStore.isThreadPanelVisible -> {
-                        navigationStore.isThreadPanelVisible = false
-                        true
-                    }
-                    navigationStore.selectedThread != null -> {
-                        navigationStore.selectedThread = null
-                        true
-                    }
-                    navigationStore.isChannelsAndRolesVisible -> {
-                        navigationStore.isChannelsAndRolesVisible = false
-                        true
-                    }
-                    navigationStore.channelSettingsChannel != null -> {
-                        navigationStore.closeChannelSettings()
-                        true
-                    }
-                    navigationStore.isPinsVisible -> {
-                        navigationStore.isPinsVisible = false
-                        true
-                    }
-                    navigationStore.isServerSettingsVisible -> {
-                        navigationStore.isServerSettingsVisible = false
-                        true
-                    }
-                    navigationStore.isServerMenuVisible -> {
-                        navigationStore.isServerMenuVisible = false
-                        true
-                    }
-                    navigationStore.isAddFriendVisible -> {
-                        navigationStore.isAddFriendVisible = false
-                        true
-                    }
-                    navigationStore.isSearchVisible -> {
-                        navigationStore.isSearchVisible = false
-                        true
-                    }
-                    navigationStore.isSettingsVisible -> {
-                        closeSettings()
-                        true
-                    }
-                    panelState.currentValue == DiscordPanelValue.End -> {
-                        panelState.close()
-                        true
-                    }
-                    navigator.canGoBack -> {
-                        navigator.goBack()
-                        true
-                    }
-                    isChat && panelState.currentValue == DiscordPanelValue.Center -> {
-                        panelState.openStart()
-                        true
-                    }
-                    else -> false
-                }
-            },
-            onExit = onExitApp,
-        )
+                },
+                onExit = onExitApp,
+            )
     }
 
     if (navigationStore.isThreadPanelVisible) {
@@ -1423,8 +1617,13 @@ private fun MainBaseplateContent(
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 topBar = {
                     if (activeChannel != null || navigationStore.isChannelsAndRolesVisible) {
-                        val canOpenMemberListAction = settingsStore.mobileShowMemberListButton &&
-                                me.lampu.lampcord.shared.utils.getPlatformName() !in listOf("android", "ios") &&
+                        val isMobilePlatform = me.lampu.lampcord.shared.utils.getPlatformName() in listOf("android", "ios")
+                        val canOpenMemberListAction = activeChannel != null &&
+                                !navigationStore.isChannelsAndRolesVisible &&
+                                activeChannel.type != 15 &&
+                                (isMobilePlatform || settingsStore.mobileShowMemberListButton)
+                        val canToggleMemberListButton = settingsStore.mobileShowMemberListButton &&
+                                !isMobilePlatform &&
                                 activeChannel != null &&
                                 !navigationStore.isChannelsAndRolesVisible &&
                                 activeChannel.type != 15
@@ -1448,7 +1647,7 @@ private fun MainBaseplateContent(
                             onTitleClick = if (canOpenMemberListAction) {
                                 { if (memberListVisible) panelState.close() else panelState.openEnd() }
                             } else null,
-                            showMemberListToggle = canOpenMemberListAction,
+                            showMemberListToggle = canToggleMemberListButton,
                             isMemberListVisible = memberListVisible,
                             windowInsets = TopAppBarDefaults.windowInsets,
                         )
@@ -1620,11 +1819,11 @@ private fun BoxScope.ChannelListYouBar(
                     onDragEnd = {
                         val threshold = 72f
                         if (swipeTotal > threshold) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            haptic.performIfEnabled(HapticFeedbackType.LongPress)
                             navigationStore.selectHome()
                             navigator.navigate(Screen.Chat)
                         } else if (swipeTotal < -threshold) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            haptic.performIfEnabled(HapticFeedbackType.LongPress)
                             navigator.navigate(Screen.Chat)
                             if (panelState.currentValue != DiscordPanelValue.Start) {
                                 panelState.openStart()
@@ -1705,7 +1904,7 @@ private fun BoxScope.ChannelListYouBar(
                         indication = null,
                         onClick = { navigator.navigate(Screen.You) },
                         onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            haptic.performIfEnabled(HapticFeedbackType.LongPress)
                             onLongPressProfile()
                         }
                     )
@@ -1894,4 +2093,96 @@ private fun BoxScope.ChannelListYouBar(
         }
     }
     }
+}
+
+/**
+ * Metrolist-style top app bar shown inside the channel list panel. It replaces
+ * the in-list DM/server header: the title area opens the server menu when a
+ * guild is selected.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun MobileTopBar(
+    title: String,
+    isGuildHeader: Boolean,
+    currentUser: me.lampu.lampcord.shared.model.User?,
+    onHeaderClick: () -> Unit,
+    showNotifications: Boolean,
+    onOpenNotifications: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onLongPressProfile: () -> Unit,
+    scrollBehavior: TopAppBarScrollBehavior? = null
+) {
+    TopAppBar(
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = androidx.compose.material3.ripple(),
+                        enabled = isGuildHeader,
+                        onClick = onHeaderClick
+                    )
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (isGuildHeader) {
+                    Spacer(Modifier.width(2.dp))
+                    Icon(
+                        imageVector = me.lampu.lampcord.shared.ui.icons.IconsDiscord.ChevronSmallDown(),
+                        contentDescription = "Server menu",
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        actions = {
+            if (showNotifications) {
+                IconButton(onClick = onOpenNotifications) {
+                    Icon(
+                        imageVector = Icons.Rounded.Notifications(),
+                        contentDescription = stringResource(Res.string.mentions)
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .combinedClickable(
+                        onClick = onOpenProfile,
+                        onLongClick = onLongPressProfile
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (currentUser != null) {
+                    AvatarWithDecoration(
+                        avatarUrl = CdnUrls.getUserAvatarUrl(currentUser.id, currentUser.avatar, 64),
+                        decorationData = if (Settings.shared.showAvatarDecorations) currentUser.avatar_decoration_data else null,
+                        size = 28.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.AccountCircle(),
+                        contentDescription = null
+                    )
+                }
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+        ),
+        scrollBehavior = scrollBehavior
+    )
 }

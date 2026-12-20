@@ -110,6 +110,8 @@ fun GuildChannelList(
     }
     val member = memberState?.value
     val showHidden = settingsStore.showHiddenChannels
+    // The Metrolist-style top bar replaces the in-list guild header on mobile.
+    val hideGuildHeader = me.lampu.lampcord.shared.settings.Settings.shared.mobileTopBar
 
     val guildMedia = rememberGuildMediaUrls(
         guildId = guild?.id,
@@ -182,7 +184,8 @@ fun GuildChannelList(
                 if (currentMember == null) return@filter true
                 if (!PermissionHelper.canViewChannel(currentMember, g, channel, u?.id)) return@filter false
                 val optIn = guildStore.isOptInChannelsEnabled(g.id)
-                if (optIn && channel.type in setOf(0, 5, 10, 11, 12, 15, 16) &&
+                val browsableChannel = channel.type != 4 && channel.type != 14
+                if (optIn && browsableChannel &&
                     !guildStore.isChannelOptedIn(g.id, channel.id, channel.parent_id)
                 ) return@filter false
                 true
@@ -191,7 +194,17 @@ fun GuildChannelList(
 
         val allChannelsForThisGuild = guildChannels
 
-        val categories = visibleChannels.filter { it.type == 4 }.distinctBy { it.id }.sortedBy { it.position ?: 0 }
+        val visibleChannelIds = visibleChannels.asSequence().map { it.id }.toSet()
+        val categories = allChannelsForThisGuild
+            .asSequence()
+            .filter { it.type == 4 }
+            .filter { !it.name.equals("server-hub", ignoreCase = true) }
+            .distinctBy { it.id }
+            .filter { category ->
+                category.id in visibleChannelIds || visibleChannels.any { it.parent_id == category.id }
+            }
+            .sortedBy { it.position ?: 0 }
+            .toList()
         val rootChannels = visibleChannels.filter { it.parent_id == null && it.type != 4 }
             .distinctBy { it.id }
             .sortedWith(compareBy({ it.type == 2 || it.type == 13 }, { it.position ?: 0 }))
@@ -213,7 +226,7 @@ fun GuildChannelList(
             state = scrollState,
             modifier = Modifier
                 .fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 88.dp)
+            contentPadding = PaddingValues(bottom = 88.dp + horizontalGuildBarOverlayPadding(settingsStore))
         ) {
             if (allChannelsForThisGuild.isEmpty() && navigationStore.selectedGuild != null) {
                 items(15) {
@@ -222,22 +235,70 @@ fun GuildChannelList(
             } else {
                 if (bannerUrl != null) {
                     item {
-                        AsyncImage(
-                            model = bannerUrl,
-                            contentDescription = "Server Banner",
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(135.dp)
+                        val density = androidx.compose.ui.platform.LocalDensity.current
+                        val maxBannerHeight = 135.dp
+                        val maxPx = with(density) { maxBannerHeight.toPx() }
+                        val bannerAsCard = settingsStore.horizontalGuildBar
+                        val collapsePx = if (bannerAsCard) {
+                            when {
+                                scrollState.firstVisibleItemIndex > 0 -> maxPx
+                                else -> scrollState.firstVisibleItemScrollOffset.toFloat().coerceIn(0f, maxPx)
+                            }
+                        } else 0f
+                        val targetHeight = if (!bannerAsCard) {
+                            maxBannerHeight
+                        } else {
+                            with(density) { (maxPx - collapsePx).coerceAtLeast(0f).toDp() }
+                        }
+                        val bannerHeight by androidx.compose.animation.core.animateDpAsState(
+                            targetValue = targetHeight,
+                            animationSpec = androidx.compose.animation.core.spring(
+                                stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                            ),
+                            label = "guildBannerHeight"
                         )
+
+                        if (!bannerAsCard) {
+                            AsyncImage(
+                                model = bannerUrl,
+                                contentDescription = "Server Banner",
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(maxBannerHeight)
+                            )
+                        } else {
+                            val visible = bannerHeight > 1.dp || targetHeight > 1.dp
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = if (visible) 12.dp else 0.dp, vertical = if (visible) 8.dp else 0.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(bannerHeight)
+                                        .clip(RoundedCornerShape(16.dp))
+                                ) {
+                                    AsyncImage(
+                                        model = bannerUrl,
+                                        contentDescription = "Server Banner",
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(maxBannerHeight)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
-                if (bannerUrl != null) item { Spacer(modifier = Modifier.height(8.dp)) }
+                if (bannerUrl != null && !settingsStore.horizontalGuildBar) item { Spacer(modifier = Modifier.height(8.dp)) }
 
 
 
-                stickyHeader(key = "guild-header") {
+                if (!hideGuildHeader) stickyHeader(key = "guild-header") {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -255,19 +316,21 @@ fun GuildChannelList(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
-                                modifier = Modifier.clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = {
-                                        savedScrollIndex = scrollState.firstVisibleItemIndex
-                                        savedScrollOffset = scrollState.firstVisibleItemScrollOffset
-                                        if (getPlatformName() == "android" || getPlatformName() == "ios") {
-                                            navigationStore.isServerMenuVisible = true
-                                        } else {
-                                            menuExpanded = true
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {
+                                            savedScrollIndex = scrollState.firstVisibleItemIndex
+                                            savedScrollOffset = scrollState.firstVisibleItemScrollOffset
+                                            if (getPlatformName() == "android" || getPlatformName() == "ios") {
+                                                navigationStore.isServerMenuVisible = true
+                                            } else {
+                                                menuExpanded = true
+                                            }
                                         }
-                                    }
-                                ),
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
@@ -278,7 +341,8 @@ fun GuildChannelList(
                                     ),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Icon(
@@ -288,7 +352,7 @@ fun GuildChannelList(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Spacer(Modifier.weight(1f))
+                            Spacer(Modifier.width(8.dp))
                             ButtonGroup(
                                 modifier = Modifier.height(40.dp),
                                 overflowIndicator = { menuState -> ButtonGroupDefaults.OverflowIndicator(menuState) },
@@ -479,7 +543,7 @@ fun GuildChannelList(
             }
                 }
 
-                if (guild?.features?.contains("COMMUNITY") == true) {
+                if (guild != null && settingsStore.showChannelsAndRolesLink) {
                     item(key = "channels-and-roles") {
                         Row(
                             modifier = Modifier

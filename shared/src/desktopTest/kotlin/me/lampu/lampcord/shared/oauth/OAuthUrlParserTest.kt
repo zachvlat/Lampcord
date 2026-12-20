@@ -65,6 +65,30 @@ class OAuthUrlParserTest {
     }
 
     @Test
+    fun `parses desktop rpc authorize without state`() {
+        val request = OAuthUrlParser.parse(
+            "$baseUrl?response_type=code&client_id=157730590492196864&scope=rpc%20identify",
+            OAuthRequestSource.DESKTOP_RPC,
+        )
+
+        assertNotNull(request)
+        assertEquals(OAuthRequestSource.DESKTOP_RPC, request.source)
+        assertEquals(listOf("rpc", "identify"), request.scopes)
+        assertNull(request.state)
+        assertNull(request.redirectUri)
+    }
+
+    @Test
+    fun `rejects non-rpc authorize without state`() {
+        assertNull(
+            OAuthUrlParser.parse(
+                "$baseUrl?response_type=code&client_id=157730590492196864&scope=identify",
+                OAuthRequestSource.DESKTOP_URL,
+            )
+        )
+    }
+
+    @Test
     fun `rejects unsafe or malformed requests`() {
         assertNull(
             OAuthUrlParser.parse(
@@ -128,7 +152,7 @@ class OAuthUrlParserTest {
     }
 
     @Test
-    fun `custom scheme redirects require authorize callback path`() {
+    fun `custom scheme redirects must match requested redirect`() {
         val custom = "discord-157730590492196864:/authorize/callback"
         val valid = OAuthRedirectPolicy.validate(
             "$custom?code=abc123&state=state-1234567890",
@@ -136,10 +160,17 @@ class OAuthUrlParserTest {
         )
         assertEquals("abc123", valid.code)
 
-        val invalid = OAuthRedirectPolicy.validate(
-            "discord-157730590492196864:/evil?code=abc123&state=state-1234567890",
-            request(redirectUri = "discord-157730590492196864:/evil", codeChallenge = "a".repeat(43), codeChallengeMethod = "S256"),
+        val metrolist = "metrolist-auth://discord/callback"
+        val metrolistValid = OAuthRedirectPolicy.validate(
+            "$metrolist?code=abc123&state=state-1234567890&iss=https%3A%2F%2Fdiscord.com",
+            request(redirectUri = metrolist, codeChallenge = "a".repeat(43), codeChallengeMethod = "S256"),
         )
-        assertEquals("invalid_redirect", invalid.error)
+        assertEquals("abc123", metrolistValid.code)
+
+        val mismatch = OAuthRedirectPolicy.validate(
+            "discord-157730590492196864:/evil?code=abc123&state=state-1234567890",
+            request(redirectUri = "discord-157730590492196864:/authorize/callback", codeChallenge = "a".repeat(43), codeChallengeMethod = "S256"),
+        )
+        assertEquals("redirect_mismatch", mismatch.error)
     }
 }

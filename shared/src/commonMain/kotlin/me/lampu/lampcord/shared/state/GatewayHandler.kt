@@ -37,9 +37,6 @@ class GatewayHandler(
                 navigationStore.isConnected = true
                 navigationStore.isConnecting = false
                 messageStore.handleConnected()
-                // destroy() no longer wipes subscriptions on reconnect, but replay
-                // them so Discord re-delivers events for all tracked channels/threads.
-                gatewayManager.replaySubscriptions()
                 memberListStore.resubscribe()
             }
             else -> dispatcher.dispatch(payload)
@@ -67,6 +64,28 @@ class GatewayHandler(
             navigationStore.isConnecting = false
             messageStore.handleConnected()
 
+            // Parse presences/sessions from raw JSON so a schema mismatch elsewhere
+            // in READY doesn't leave everyone offline.
+            try {
+                val merged = data.jsonObject["merged_presences"]?.let {
+                    runCatching { json.decodeFromJsonElement<me.lampu.lampcord.shared.model.MergedPresences>(it) }.getOrNull()
+                }
+                val sessions = data.jsonObject["sessions"]?.let {
+                    runCatching { json.decodeFromJsonElement<List<me.lampu.lampcord.shared.model.Session>>(it) }.getOrNull()
+                }
+                if (merged != null || sessions != null) {
+                    val partialReady = me.lampu.lampcord.shared.model.ReadyPayload(
+                        v = data.jsonObject["v"]?.jsonPrimitive?.content?.toIntOrNull() ?: 9,
+                        merged_presences = merged,
+                        sessions = sessions
+                    )
+                    presenceStore.handleReady(partialReady)
+                    sessions?.let { s -> user?.id?.let { presenceStore.handleSessions(it, s) } }
+                }
+            } catch (e: Exception) {
+                Logging.w("GatewayHandler", "Failed to parse READY presences", e)
+            }
+
             try {
                 val ready = json.decodeFromJsonElement<ReadyPayload>(data)
                 
@@ -76,13 +95,23 @@ class GatewayHandler(
                     // READY is an ingestion path too; do not bypass appearance sync.
                     settingsStore.applyDiscordAppearance(settings.theme)
                 }
+
+                val protoFolders = ready.user_settings_proto?.let { decodeGuildFoldersProto(it) }
+                if (protoFolders != null && (protoFolders.folders.isNotEmpty() || protoFolders.positions.isNotEmpty())) {
+                    val current = settingsStore.userSettings
+                    settingsStore.userSettings = (current ?: UserSettings()).copy(
+                        guild_folders = protoFolders.folders,
+                        guild_positions = protoFolders.positions.map { kotlinx.serialization.json.JsonPrimitive(it) }
+                    )
+                }
                 
                 userGuildSettingsStore.handleReady(ready)
                 
                 val settings = settingsStore.userSettings
-                val guildOrder = settings?.guild_folders?.flatMap { folder ->
-                    folder.guild_ids.mapNotNull { it.jsonPrimitive.contentOrNull }
-                }?.takeIf { it.isNotEmpty() }
+                val guildOrder = protoFolders?.positions?.takeIf { it.isNotEmpty() }
+                    ?: settings?.guild_folders?.flatMap { folder ->
+                        folder.guild_ids.mapNotNull { it.jsonPrimitive.contentOrNull }
+                    }?.takeIf { it.isNotEmpty() }
                     ?: settings?.guild_positions?.mapNotNull { it.jsonPrimitive.contentOrNull ?: it.toString() }
                     ?: emptyList()
                 

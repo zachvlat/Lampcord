@@ -4,8 +4,10 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.*
 import me.lampu.lampcord.shared.api.GuildApi
+import me.lampu.lampcord.shared.api.UserApi
 import me.lampu.lampcord.shared.gateway.GatewayManager
 import me.lampu.lampcord.shared.model.*
+import me.lampu.lampcord.shared.settings.Settings
 import me.lampu.lampcord.shared.utils.getCurrentTimeMillis
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -15,6 +17,8 @@ import kotlin.random.Random
 
 class CommandStore(
     private val guildApi: GuildApi,
+    private val userApi: UserApi,
+    private val restClient: me.lampu.lampcord.shared.api.RestClient,
     private val messageStore: MessageStore,
     private val userStore: UserStore,
     private val errorStore: AppErrorStore,
@@ -32,10 +36,22 @@ class CommandStore(
     var activeOptionName by mutableStateOf<String?>(null)
 
     fun activateCommand(command: ApplicationCommand) {
+        if (activeCommand?.id == command.id && activeCommand?.application_id == command.application_id) {
+            activeOptionName = activeOptionName ?: firstFillableOptionName()
+            return
+        }
         activeCommand = command
         commandOptions.clear()
         resetSubCommand()
-        activeOptionName = null
+        activeOptionName = firstFillableOptionName()
+    }
+
+    fun syncActiveCommand(command: ApplicationCommand?) {
+        if (command == null) {
+            if (activeCommand != null) clearActiveCommand()
+            return
+        }
+        activateCommand(command)
     }
 
     fun clearActiveCommand() {
@@ -45,11 +61,47 @@ class CommandStore(
         activeOptionName = null
     }
 
+    fun setActiveOption(name: String?) {
+        activeOptionName = name
+    }
+
+    fun updateOption(name: String, value: JsonElement?) {
+        if (value == null) commandOptions.remove(name) else commandOptions[name] = value
+    }
+
+    fun isGroupSelected() = selectedGroup != null
+    fun selectGroup(option: ApplicationCommandOption?) {
+        selectedGroup = option
+        selectedSubCommand = null
+        activeOptionName = firstFillableOptionName()
+    }
+    fun selectSubCommand(option: ApplicationCommandOption?) {
+        selectedSubCommand = option
+        activeOptionName = firstFillableOptionName()
+    }
+
     fun setCommands(commands: List<ApplicationCommand>, applications: List<Application>) {
         availableCommands.clear()
         availableCommands.addAll(commands)
         availableApplications.clear()
         availableApplications.addAll(applications)
+    }
+
+    fun mergeCommands(commands: List<ApplicationCommand>, applications: List<Application>) {
+        val commandIds = availableCommands.map { it.id }.toMutableSet()
+        commands.forEach { if (commandIds.add(it.id)) availableCommands.add(it) }
+        val appIds = availableApplications.map { it.id }.toMutableSet()
+        applications.forEach { if (appIds.add(it.id)) availableApplications.add(it) }
+    }
+
+    suspend fun loadUserCommandIndex() {
+        val index = userApi.getCommandIndex() ?: return
+        mergeCommands(index.application_commands, index.applications)
+    }
+
+    suspend fun loadChannelCommandIndex(channelId: String) {
+        val index = guildApi.getChannelCommandIndex(channelId) ?: return
+        mergeCommands(index.application_commands, index.applications)
     }
 
     fun availableBuiltInCommands(guild: Guild?, channel: Channel?): List<ApplicationCommand> {
@@ -58,18 +110,33 @@ class CommandStore(
         return builtInCommands(guild, channel, member, user?.id)
     }
 
+    fun addEphemeralLocalMessage(channelId: String, content: String) {
+        val now = kotlin.time.Clock.System.now().toString()
+        val msg = Message(
+            id = "local-${getCurrentTimeMillis()}-${Random.nextInt(100000, 999999)}",
+            channel_id = channelId,
+            author = userStore.currentUser.value,
+            content = content,
+            timestamp = now,
+            flags = 64
+        )
+        messageStore.insertLocalMessage(channelId, msg)
+    }
+
     fun resetSubCommand() {
         selectedGroup = null
         selectedSubCommand = null
     }
 
-    private fun leafOptions(): List<ApplicationCommandOption> {
+    fun leafOptions(): List<ApplicationCommandOption> {
         val cmd = activeCommand ?: return emptyList()
         val opts = selectedGroup?.options
             ?: selectedSubCommand?.options
             ?: cmd.options.orEmpty()
         return opts.filter { it.type != OPTION_SUB_COMMAND && it.type != OPTION_SUB_COMMAND_GROUP }
     }
+
+    fun firstFillableOptionName(): String? = leafOptions().firstOrNull()?.name
 
     fun hasSubcommands(): Boolean {
         val cmd = activeCommand ?: return false
@@ -209,6 +276,28 @@ class CommandStore(
             return
         }
 
+        if (command.name == "token") {
+            val confirm = text("confirm").trim()
+            if (confirm != "CONFIRM") {
+                addEphemeralLocalMessage(
+                    channel.id,
+                    "Token was **not** revealed. Run `/token confirm:CONFIRM` to show it locally (ephemeral). Never share it."
+                )
+                return
+            }
+            val token = restClient.token?.takeIf { it.isNotBlank() }
+                ?: Settings.shared.discordToken.takeIf { it.isNotBlank() }
+            if (token.isNullOrBlank()) {
+                addEphemeralLocalMessage(channel.id, "No token is currently stored.")
+            } else {
+                addEphemeralLocalMessage(
+                    channel.id,
+                    "⚠️ **Your account token (ephemeral, local only):**\n||`$token`||\nDo not share this. Anyone with it can control your account."
+                )
+            }
+            return
+        }
+
         val guildId = channel.guild_id ?: return
         val reason = text("reason").ifBlank { null }
         scope.launch {
@@ -231,6 +320,46 @@ class CommandStore(
                 else -> false
             }
             if (!succeeded) errorStore.pushError("Failed to run /${command.name}.")
+        }
+    }
+
+    fun sendComponentInteraction(
+        message: Message,
+        customId: String,
+        componentType: Int,
+        values: List<String>? = null
+    ) {
+        val applicationId = message.interaction_metadata?.id?.let {
+            // interaction_metadata doesn't carry application_id; fall back to message author for bots
+            null
+        }
+        // For message components, Discord expects the application_id of the app that authored the message.
+        val appId = message.application_id
+            ?: message.author?.id?.takeIf { message.author.bot == true }
+            ?: run {
+                errorStore.pushError("Cannot use this component: missing application id.")
+                return
+            }
+        val nonce = "${getCurrentTimeMillis()}${Random.nextInt(1000, 9999)}"
+        scope.launch {
+            val sent = guildApi.sendMessageComponentInteraction(
+                MessageComponentInteractionRequest(
+                    type = 3,
+                    application_id = appId,
+                    guild_id = message.guild_id,
+                    channel_id = message.channel_id,
+                    session_id = gatewayManager.sessionId ?: "",
+                    data = MessageComponentInteractionData(
+                        component_type = componentType,
+                        custom_id = customId,
+                        values = values
+                    ),
+                    nonce = nonce,
+                    message_id = message.id,
+                    message_flags = message.flags ?: 0
+                )
+            )
+            if (!sent) errorStore.pushError("Failed to use this button/menu.")
         }
     }
 

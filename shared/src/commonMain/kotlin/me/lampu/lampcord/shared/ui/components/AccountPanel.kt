@@ -16,7 +16,11 @@ import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -336,6 +340,11 @@ fun AccountPanel(
                             Settings.shared.voiceInputVolume = it
                         },
                         onOpenVoiceSettings = { navigationStore.navigateToSettings("VOICE_VIDEO") },
+                        extraItems = {
+                            VoiceMenuToggle("Noise Suppression", Settings.shared.noiseCancellation) { Settings.shared.noiseCancellation = it }
+                            VoiceMenuToggle("Echo Cancellation", Settings.shared.voiceEchoCancellation) { Settings.shared.voiceEchoCancellation = it }
+                            VoiceMenuToggle("Automatic Gain Control", Settings.shared.voiceAutomaticGainControl) { Settings.shared.voiceAutomaticGainControl = it }
+                        },
                         floating = floating
                     )
                     AccountVoiceSplitToggle(
@@ -355,6 +364,10 @@ fun AccountPanel(
                             Settings.shared.voiceOutputVolume = it
                         },
                         onOpenVoiceSettings = { navigationStore.navigateToSettings("VOICE_VIDEO") },
+                        extraItems = {
+                            VoiceMenuToggle("Attenuate While Speaking", Settings.shared.voiceAttenuateWhileSpeakingSelf) { Settings.shared.voiceAttenuateWhileSpeakingSelf = it }
+                            VoiceMenuToggle("Attenuate While Others Speak", Settings.shared.voiceAttenuateWhileSpeakingOthers) { Settings.shared.voiceAttenuateWhileSpeakingOthers = it }
+                        },
                         floating = floating
                     )
                 }
@@ -588,6 +601,27 @@ private fun AccountPanelButton(
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
+
+@Composable
+private fun VoiceMenuToggle(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val backgroundColor = if (isHovered) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(backgroundColor)
+            .hoverable(interactionSource)
+            .clickableCursor { onCheckedChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(12.dp))
+        ExpressiveSwitch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
 @Composable
 private fun AccountVoiceSplitToggle(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -603,6 +637,7 @@ private fun AccountVoiceSplitToggle(
     volume: Float,
     onVolumeChange: (Float) -> Unit,
     onOpenVoiceSettings: () -> Unit,
+    extraItems: (@Composable () -> Unit)? = null,
     floating: Boolean = false
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -724,6 +759,7 @@ private fun AccountVoiceSplitToggle(
                     onValueChange = onVolumeChange,
                     valueRange = 0f..1f
                 )
+                extraItems?.invoke()
             }
             val settingsGroupShapes = MenuDefaults.groupShape(1, 2)
             val settingsGroupShape = RoundedCornerShape(16.dp)

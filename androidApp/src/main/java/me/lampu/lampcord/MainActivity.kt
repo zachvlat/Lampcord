@@ -83,6 +83,12 @@ open class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         GlobalContext.get().get<NavigationStore>().isBubble = isBubble
+        me.lampu.lampcord.shared.update.AndroidUpdateInstallManager.setForegroundActivity(this, true)
+    }
+
+    override fun onPause() {
+        me.lampu.lampcord.shared.update.AndroidUpdateInstallManager.setForegroundActivity(this, false)
+        super.onPause()
     }
 
     override fun onDestroy() {

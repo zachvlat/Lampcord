@@ -68,7 +68,9 @@ fun ProfileBoardContent(
     modifier: Modifier = Modifier,
     boardApi: ProfileBoardApi = koinInject(),
     loadedBoard: ProfileBoard? = null,
-    onBoardLoaded: (ProfileBoard?) -> Unit = {}
+    onBoardLoaded: (ProfileBoard?) -> Unit = {},
+    contentColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
+    secondaryContentColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     val userId = profile.user.id
     var board by remember(userId) { mutableStateOf<ProfileBoard?>(null) }
@@ -158,7 +160,12 @@ private fun BoardWidgetSection(
 }
 
 @Composable
-private fun GameWidgetCard(entry: BoardGameEntry, info: BoardGameInfo?) {
+private fun GameWidgetCard(
+    entry: BoardGameEntry,
+    info: BoardGameInfo?,
+    contentColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
+    secondaryContentColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
     val name = info?.name ?: entry.gameId
     val comment = entry.comment?.takeIf { it.isNotBlank() }
     val tags = entry.tags
@@ -225,7 +232,7 @@ private fun GameWidgetCard(entry: BoardGameEntry, info: BoardGameInfo?) {
                     text = name,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = contentColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -246,12 +253,12 @@ private fun GameWidgetCard(entry: BoardGameEntry, info: BoardGameInfo?) {
                             imageVector = Icons.Rounded.FormatQuote(),
                             contentDescription = null,
                             modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = secondaryContentColor
                         )
                         Text(
                             text = comment,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = secondaryContentColor,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )

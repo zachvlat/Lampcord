@@ -122,13 +122,19 @@ fun DMItem(
             guildStore.toggleMuteChannel("@me", channel.id)
         }, group = "Primary"))
         items.add(ContextMenuItem("Mark as Read", { Icons.Filled.Check() }, onClick = {
-            scope.launch {
-                readStateStore.mostRecentMessageId(channel)?.let { readStateStore.ackMessage(channel.id, it) }
-            }
+            readStateStore.markChannelRead(channel.id)
         }, group = "Primary"))
         items.add(ContextMenuItem("Pinned Messages", { Icons.Filled.PushPin() }, onClick = {
             navigationStore.isPinsVisible = true
         }, group = "Primary"))
+        items.add(
+            ContextMenuItem(
+                if (channel.isPinned()) "Unpin DM" else "Pin DM",
+                { Icons.Filled.PushPin() },
+                onClick = { navigationStore.setDmPinned(channel.id, !channel.isPinned()) },
+                group = "Primary"
+            )
+        )
         if (!isGroupDm && recipient != null) {
             items.add(ContextMenuItem("Profile", { Icons.Filled.AccountCircle() }, onClick = { profileStore.showProfile(recipient.id) }, group = "Primary"))
         }
@@ -193,7 +199,6 @@ fun DMItem(
                 ),
             onClick = {
                 navigationStore.selectChannel(channel, explicitlySelected = true)
-                haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
             },
             color = when {
                 isSelected -> MaterialTheme.colorScheme.secondaryContainer
@@ -216,6 +221,17 @@ fun DMItem(
                 }
 
                 val showUnread = unread && !isSelected
+                val showUnreadDot = unread && !isSelected && mentionCount == 0 && !isMuted
+                if (showUnreadDot) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .offset(x = (-4).dp)
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.onSurface)
+                    )
+                }
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp).fillMaxSize(),
                     verticalAlignment = Alignment.CenterVertically
@@ -225,17 +241,6 @@ fun DMItem(
                         showUnread -> MaterialTheme.colorScheme.onSurface
                         isHovered -> MaterialTheme.colorScheme.onSurface
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                    val showUnreadDot = unread && !isSelected && mentionCount == 0 && !isMuted
-                    if (showUnreadDot) {
-                        // TSX MessagesItemChannelBase: 8x8 unread dot, far left.
-                        Box(
-                            modifier = Modifier
-                                .padding(end = 6.dp)
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onSurface)
-                        )
                     }
                     Box(modifier = Modifier.size(32.dp)) {
                         if (isGroupDm) {
@@ -295,6 +300,16 @@ fun DMItem(
                         recipient?.let { 
                             UserTagView(it, modifier = Modifier.padding(start = 4.dp)) 
                         }
+                    }
+
+                    if (channel.isPinned()) {
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Filled.PushPin(),
+                            contentDescription = "Pinned",
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
 
                     if (mentionCount > 0) {

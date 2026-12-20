@@ -81,6 +81,9 @@ sealed class Screen : NavKey {
     data object DevicesSettings : Screen()
 
     @Serializable
+    data object AddServer : Screen()
+
+    @Serializable
     data object VoiceSettings : Screen()
 
     @Serializable
@@ -112,6 +115,9 @@ sealed class Screen : NavKey {
 
     @Serializable
     data object NavigationSettings : Screen()
+
+    @Serializable
+    data object GuildListSettings : Screen()
 
     @Serializable
     data class ThemeEditor(val themeJson: String) : Screen()

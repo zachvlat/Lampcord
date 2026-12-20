@@ -125,6 +125,7 @@ kotlin {
             dependencies {
                 implementation(libs.slf4j.simple)
                 implementation(libs.ktor.client.cio)
+                implementation(libs.ktor.client.okhttp)
             }
         }
         getByName("androidMain").dependsOn(jvmSharedMain)
@@ -202,7 +203,11 @@ kotlin {
                 implementation(libs.mlkit.barcode.scanning)
                 implementation(libs.androidx.security.crypto)
                 implementation(libs.androidx.core.ktx)
+                implementation(libs.androidx.credentials)
+                implementation(libs.androidx.credentials.play.services)
                 implementation(libs.coil.gif)
+                implementation(libs.shizuku.api)
+                implementation(libs.shizuku.provider)
 
                 implementation(libs.androidx.navigation3.ui)
             }

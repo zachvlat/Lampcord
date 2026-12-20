@@ -84,6 +84,7 @@ fun AsyncImage(
     placeholderHash: String? = null,
     size: Int? = null,
     allowAnimation: Boolean = false,
+    assumeAnimated: Boolean = false,
     onSize: ((width: Int, height: Int) -> Unit)? = null
 ) {
     val coilContext = CoilLocalContext.current
@@ -95,7 +96,7 @@ fun AsyncImage(
     val effectiveModel = if (useOriginalModel) model else staticModel
     var loading by remember(effectiveModel) { mutableStateOf(true) }
 
-    val isAnimatedSource = allowAnimation && !reducedMotion && effectiveModel.isAnimated()
+    val isAnimatedSource = allowAnimation && !reducedMotion && (assumeAnimated || effectiveModel.isAnimated())
 
     val coilRequest = remember(coilContext, effectiveModel, size, allowAnimation, isAnimatedSource) {
         effectiveModel.toCoilData()?.let { data ->
@@ -168,7 +169,13 @@ private fun Any?.isAnimated(): Boolean {
     if (path.endsWith(".gif") || path.endsWith(".gifv") ||
         path.endsWith(".apng") || path.endsWith(".webp")
     ) return true
-    return path.contains("/avatar-decoration-presets/") || path.contains("/nameplates/")
+    return path.contains("/avatar-decoration-presets/") ||
+        path.contains("/nameplates/") ||
+        path.contains("/profile_effects/") ||
+        path.contains("/profile-effects/") ||
+        path.contains("/collectibles-shop/") ||
+        path.contains("/effects/") ||
+        path.contains("/assets/content/")
 }
 
 private fun Any?.toStaticDiscordGif(): Any? {
@@ -186,15 +193,12 @@ private fun Any?.toStaticDiscordGif(): Any? {
     val gifSuffix = url.indexOf(".gif", ignoreCase = true)
     if (gifSuffix < 0) return this
 
-    val suffixEnd = gifSuffix + 4
-    if (suffixEnd == url.length || url[suffixEnd] == '?') {
-        return url.substring(0, gifSuffix) + ".png" + url.substring(suffixEnd)
-    }
-
+    // Keep the path intact (cdn.discordapp.com serves the exact object key).
+    // Use query params to request a static frame from the media proxy.
     return if (url.contains(FORMAT_PARAM)) {
         url.replace(FORMAT_PARAM_VALUE, "${'$'}1png")
     } else {
-        "$url${if (url.contains("?")) "&" else "?"}format=png"
+        "$url${if (url.contains("?")) "&" else "?"}format=png&animated=false"
     }
 }
 

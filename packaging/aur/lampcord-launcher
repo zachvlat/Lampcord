@@ -15,7 +15,28 @@ exec "$JAVA" \
   -Dsun.java2d.uiScale.enabled=true \
   -Djava.locale.providers=COMPAT,SPI \
   -Dwebkit.disable.dmabuf.renderer=1 \
-  -Dskiko.gpu.resourceCacheLimit=64m \
-  -Xmx1g \
+  -XX:MaxDirectMemorySize=64m \
+  -Xms16m \
+  -Xmx384m \
+  -Xss512k \
+  -XX:+UseSerialGC \
+  -XX:NewRatio=5 \
+  -XX:MaxNewSize=8m \
+  -XX:MinHeapFreeRatio=5 \
+  -XX:MaxHeapFreeRatio=12 \
+  -XX:MinMetaspaceFreeRatio=5 \
+  -XX:MaxMetaspaceFreeRatio=15 \
+  -XX:TieredStopAtLevel=1 \
+  -XX:CICompilerCount=1 \
+  -XX:InitialCodeCacheSize=2m \
+  -XX:ReservedCodeCacheSize=12m \
+  -XX:TrimNativeHeapInterval=5000 \
+  -XX:+UseCompactObjectHeaders \
+  -Djdk.nio.maxCachedBufferSize=65536 \
+  -Dkotlinx.coroutines.scheduler.core.pool.size=4 \
+  -Dkotlinx.coroutines.io.parallelism=8 \
+  -Dskiko.gpu.resourceCacheLimit=32m \
+  -Dorg.bytedeco.javacpp.maxPhysicalBytes=0 \
+  -Dorg.bytedeco.javacpp.maxBytes=0 \
   --enable-native-access=ALL-UNNAMED \
   -jar "$LIBDIR/lampcord.jar" "$@"

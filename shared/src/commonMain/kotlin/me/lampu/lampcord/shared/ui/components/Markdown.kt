@@ -613,7 +613,12 @@ fun DiscordMarkdownText(
         CloneToServerModal(imageUrl = url, defaultName = "emoji", onDismiss = { cloneEmojiUrl = null })
     }
 
-    androidx.compose.foundation.text.selection.SelectionContainer {
+    val selectable = getPlatformName() != "android" && getPlatformName() != "ios"
+    if (selectable) {
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            textContent()
+        }
+    } else {
         textContent()
     }
 }

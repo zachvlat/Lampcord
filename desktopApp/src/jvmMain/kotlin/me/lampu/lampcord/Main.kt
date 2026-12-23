@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import me.lampu.lampcord.shared.utils.getPlatformName
 import me.lampu.lampcord.shared.utils.reloadTrigger
+import org.jetbrains.skia.Graphics
 import org.koin.compose.koinInject
 import org.koin.core.context.GlobalContext.get
 import org.koin.core.context.GlobalContext.getOrNull
@@ -117,6 +118,10 @@ private fun preloadSkiko() {
 }
 fun main() {
     preloadSkiko()
+    runCatching {
+        Graphics.resourceCacheTotalLimit = minOf(Graphics.resourceCacheTotalLimit, 8 * 1024 * 1024)
+        Graphics.fontCacheLimit = minOf(Graphics.fontCacheLimit, 2 * 1024 * 1024)
+    }
     Logging.debugEnabled = Settings.shared.verboseLogging
 
     fun initApp() {

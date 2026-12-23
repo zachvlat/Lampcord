@@ -352,7 +352,7 @@ fun MessageItem(
         modifier = Modifier
             .fillMaxWidth()
             .onSizeChanged { swipeWidthPx = it.width.toFloat() }
-            .zIndex(if (isHovered || showReactionPicker) 10f else 1f)
+            .zIndex(if (isHovered || isPressed || showReactionPicker || showMessageContextMenu) 10f else 1f)
             .then(
                 if (!isPreview && gestureMode) {
                     Modifier.pointerInput(message.id, swipeThresholdPx) {
@@ -479,10 +479,10 @@ fun MessageItem(
         val messageBackground by animateColorAsState(
             targetValue = when {
                 isHighlighted -> MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                isMentioned && (isHovered || showReactionPicker) -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
+                isMentioned && (isHovered || isPressed || showReactionPicker || showMessageContextMenu) -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
                 isMentioned -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f)
                 message.isDeleted -> MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
-                isHovered || showReactionPicker -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.12f)
+                isHovered || isPressed || showReactionPicker || showMessageContextMenu -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.12f)
                 message.sendError != null -> MaterialTheme.colorScheme.error.copy(alpha = 0.1f)
                 else -> Color.Transparent
             },
@@ -1032,7 +1032,7 @@ fun MessageItem(
                                 isMentioned -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
                                 message.isDeleted -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
                                 message.sendError != null -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)
-                                isHovered || showReactionPicker -> MaterialTheme.colorScheme.surfaceContainerHighest
+                                isHovered || isPressed || showReactionPicker || showMessageContextMenu -> MaterialTheme.colorScheme.surfaceContainerHighest
                                 else -> MaterialTheme.colorScheme.surfaceContainerHigh
                             }
 

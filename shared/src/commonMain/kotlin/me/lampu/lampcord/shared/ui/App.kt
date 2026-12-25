@@ -20,6 +20,8 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.header
 import io.ktor.http.HttpHeaders
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import me.lampu.lampcord.shared.api.httpClientEngine
 import me.lampu.lampcord.shared.imaging.platformImageDecoders
 import me.lampu.lampcord.shared.settings.ThemeMode
@@ -133,9 +135,12 @@ fun newCoilImageLoader(context: CoilPlatformContext): ImageLoader {
         }
         .memoryCache {
             CoilMemoryCache.Builder()
-                .maxSizeBytes(if (isMobile) 32L * 1024 * 1024 else 24L * 1024 * 1024)
+                .maxSizeBytes(8L * 1024 * 1024)
                 .build()
         }
+        // Bound image decode/fetch parallelism to reduce memory spikes (same idea as Metrolist).
+        .decoderCoroutineContext(Dispatchers.IO.limitedParallelism(2))
+        .fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(4))
         .coilCrossfade(false)
         .build()
 }
